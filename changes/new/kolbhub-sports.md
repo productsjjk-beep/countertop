@@ -1,0 +1,1 @@
+- **More favorite teams.** Follow NFL, college football, NBA and men's college basketball alongside soccer.

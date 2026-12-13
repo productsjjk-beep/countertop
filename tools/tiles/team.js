@@ -3,6 +3,7 @@ Tile("team", {
   title:"Team", cat:"Sports", cls:"m-team", every:300, size:[12, 8, 8, 6], narrow:400, feeds:["team"],
   takeover:"Take over the box on match day",
   desc:"Your team's next match, the live score during a game and the last result. Narrow boxes list the next few matches. Hides itself when no match is near, so a box can show something else. Set up teams in Setup → Sports teams.",
+  css:".m-team .team-logo{width:1.7em;height:1.7em;object-fit:contain;vertical-align:middle;margin-right:.32em}.m-team .sports-meta{margin-top:.45em;color:var(--muted);font-size:.8em;line-height:1.3}.m-team .sports-rank{margin-left:.4em;font-size:.76em;opacity:.82}.m-team .badge.stale{background:#8b6a25;color:#fff}",
   settings:{
     team:{type:"source", kind:"teams", label:"Team", default:""},
     count:{type:"int", label:"Matches to list (narrow box)", default:3, min:1, max:5},
@@ -40,6 +41,23 @@ Tile("team", {
     const P = this.palette(t && t.colors), VARS = ["--team", "--teamy", "--teamb", "--teamm", "--teame", "--teamh", "--teamt", "--teambt", "--teamline", "--teamring"];
     VARS.forEach(k => P ? el.style.setProperty(k, P[k]) : el.style.removeProperty(k));
   },
+  logo(url, label){
+    try{ const u = new URL(url); if (u.protocol === "https:" && (u.hostname === "espncdn.com" || u.hostname.endsWith(".espncdn.com"))) return '<img class="team-logo" src="' + esc(u.href) + '" alt="' + esc(label || "") + '">'; }catch(e){}
+    return "";
+  },
+  score(g){ return (g && g.us != null ? g.us : "—") + "–" + (g && g.them != null ? g.them : "—"); },
+  when(g){
+    if (!g) return "";
+    if (g.live) return this.score(g) + (g.clock ? " · " + g.clock : "");
+    if (g.canceled || g.postponed) return g.status || (g.canceled ? "Canceled" : "Postponed");
+    const d = new Date(g.date), st = String(g.status || "");
+    if (!g.date || isNaN(d) || /\b(tbd|tba|time to be announced)\b/i.test(st)) return st || "Time TBD";
+    return d.toLocaleDateString([], {weekday:"short"}) + " " + (LOOK.h24 ? fmtTime(d) : fmtTime(d).replace(":00", ""));
+  },
+  detail(g){
+    if (!g) return "";
+    return [g.rank && g.rank.opponent ? "#" + g.rank.opponent + " " + g.opp : "", g.venue, g.broadcast].filter(Boolean).join(" · ");
+  },
   // a playoff or knockout round, not just any cup match (a regular cup game isn't "PLAYOFFS")
   isPlayoff(notes){ return /\b(play-?offs?|postseason|knockout|(semi|quarter)-?finals?|finals?|round of \d+|last (16|32|8))\b/i.test(notes || ""); },
   compact(el, t){
@@ -49,9 +67,9 @@ Tile("team", {
     let h = '<h3><span>' + esc(teamShort(t.team)) + (up.length ? " · upcoming" : "") + '</span>' +
       (live ? '<span class="badge live">LIVE</span>' : playoff ? '<span class="badge">PLAYOFFS</span>' : "") + '</h3>';
     up.forEach((g, i) => {
-      const d = new Date(g.date), today = dayKey(d) === dayKey(new Date());
-      const day = g.live ? "Now" : today ? "Today" : d.toLocaleDateString([], {weekday:"short"}) + " " + (d.getMonth() + 1) + "/" + d.getDate();
-      const right = g.live ? esc(g.us) + "–" + esc(g.them) + " · " + esc(g.clock || "") : esc(LOOK.h24 ? fmtTime(d) : fmtTime(d).replace(":00", ""));
+      const d = new Date(g.date), today = !isNaN(d) && dayKey(d) === dayKey(new Date());
+      const day = g.live ? "Now" : !g.date || isNaN(d) ? "TBD" : today ? "Today" : d.toLocaleDateString([], {weekday:"short"}) + " " + (d.getMonth() + 1) + "/" + d.getDate();
+      const right = esc(this.when(g));
       h += '<div class="g' + (i === 0 ? " next" : "") + '"><span class="d">' + esc(day) + '</span><span class="o"' + (i === 0 ? " data-keep" : "") + '>' + (g.home ? "vs " : "@ ") + esc(g.opp) +
         '</span><span class="t">' + right + '</span></div>';
     });
@@ -61,6 +79,7 @@ Tile("team", {
       const r = L.winner === true ? "W" : (Number(L.us) === Number(L.them) ? "D" : "L");
       h += '<div class="lst">Last: <b class="' + r.toLowerCase() + '">' + r + " " + esc(L.us) + "–" + esc(L.them) + '</b> ' + (L.home ? "vs " : "@ ") + esc(L.opp) + '</div>';
     }
+    if (t.stale) h += '<div class="sports-meta">Last update is temporarily unavailable</div>';
     el.classList.add("up");
     this.paint(el, t);
     el.innerHTML = h;
@@ -82,14 +101,14 @@ Tile("team", {
     if (el.parentNode && /\b(pair|narrow)\b/.test(el.parentNode.className)) return this.compact(el, t);
     el.classList.remove("up");
     const g = t.next, name = t.team || this.name, playoff = this.isPlayoff(((g && g.note) || "") + " " + ((t.last && t.last.note) || ""));
-    let h = '<h3><span>' + esc(name) + '</span>' + (g && g.live ? '<span class="badge live">LIVE</span>' : playoff ? '<span class="badge">PLAYOFFS</span>' : "") + '</h3>';
+    let h = '<h3><span>' + this.logo(t.logo || (g && g.logo), name) + esc(name) + '</span>' + (g && g.live ? '<span class="badge live">LIVE</span>' : t.stale ? '<span class="badge stale">STALE</span>' : playoff ? '<span class="badge">PLAYOFFS</span>' : "") + '</h3>';
     if (g){
-      const d = new Date(g.date), days = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400e3);
-      const rel = days <= 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
-      const when = g.live ? (g.us + "–" + g.them + " · " + esc(g.clock)) :
-        d.toLocaleDateString([], {weekday:"short"}) + " " + fmtTime(d) + " · " + (g.home ? "Home" : "Away") + " · " + rel;
+      const d = new Date(g.date), days = isNaN(d) ? null : Math.round((startOfDay(d) - startOfDay(new Date())) / 86400e3);
+      const rel = days == null ? "" : days <= 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
+      const when = this.when(g) + (g.live || g.canceled || g.postponed ? "" : " · " + (g.home ? "Home" : "Away") + (rel ? " · " + rel : ""));
       h += '<div class="row"><div class="crest">' + esc(teamShort(t.team)) + '</div><div><div class="vs" data-keep>' + (g.home ? "vs. " : "@ ") + esc(g.opp) +
-        '</div><div class="when">' + when + '</div></div></div>';
+        (g.rank && g.rank.opponent ? '<span class="sports-rank">#' + esc(g.rank.opponent) + '</span>' : '') + '</div><div class="when">' + esc(when) + '</div>' +
+        (this.detail(g) ? '<div class="sports-meta">' + esc(this.detail(g)) + '</div>' : '') + '</div></div>';
     } else {
       h += '<div class="row"><div class="crest">' + esc(teamShort(t.team)) + '</div><div><div class="vs" data-keep>No match scheduled</div>' +
         (t.error ? '<div class="when">Couldn\'t load the schedule: ' + esc(String(t.error).slice(0, 120)) + '</div>' : "") + '</div></div>';
@@ -99,6 +118,7 @@ Tile("team", {
       const r = L.winner === true ? "W" : (Number(L.us) === Number(L.them) ? "D" : "L");
       h += '<div class="last">Last: <b class="' + r.toLowerCase() + '">' + r + " " + esc(L.us) + "–" + esc(L.them) + '</b> ' + (L.home ? "vs. " : "@ ") + esc(L.opp) + '</div>';
     }
+    if (t.stale && !g) h += '<div class="sports-meta">Last update is temporarily unavailable</div>';
     this.paint(el, t);
     el.innerHTML = h;
   }

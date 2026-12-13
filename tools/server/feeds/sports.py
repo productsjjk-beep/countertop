@@ -3,10 +3,13 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 
 # --- soccer: ESPN's public scoreboard, cached 10 minutes ---
-TEAM_CACHES = {}           # "team|league" -> {at, key, data}
+TEAM_CACHES = {}           # "team|league|id" -> recent provider result and retry state
+TEAM_LOCK = threading.Lock()
+TEAM_STALE_SECONDS = 6 * 3600
 
 
 def _score(v):
@@ -19,6 +22,15 @@ def _score(v):
         return int(float(v))
     except (TypeError, ValueError):
         return str(v)
+
+
+def _safe_logo(value):
+    """Only pass ESPN's HTTPS image hosts through to a dashboard browser."""
+    parsed = urlparse(str(value or ""))
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and (host == "espncdn.com" or host.endswith(".espncdn.com")):
+        return parsed.geturl()
+    return ""
 
 
 # --- MLS's own stats service (what the club sites use).
@@ -159,51 +171,80 @@ def _mls_games(team):
 MLS_LAST = {}
 
 
-def _espn_events(league, team, out):
-    """ESPN rejects some scoreboard date ranges (HTTP 400), so try a few request shapes,
-    from one wide range down to week-sized chunks, then the team's own schedule."""
-    base = "https://site.api.espn.com/apis/site/v2/sports/soccer/%s/" % league
+_ESPN_ROOT = "https://site.api.espn.com/apis/site/v2/sports/"
+_ESPN_COMPONENT = re.compile(r"^[a-z0-9.-]+$")
+
+
+def _name_key(value):
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
+
+def _espn_league_path(league):
+    """Keep old soccer league values working while accepting ESPN sport/league paths."""
+    value = str(league or "usa.1").strip().lower()
+    parts = value.split("/")
+    if len(parts) == 1:
+        parts.insert(0, "soccer")
+    if len(parts) != 2 or not all(_ESPN_COMPONENT.fullmatch(part or "") for part in parts):
+        raise ValueError("invalid ESPN league")
+    return "/".join(parts)
+
+
+def _espn_base(league):
+    return _ESPN_ROOT + _espn_league_path(league) + "/"
+
+
+def _espn_events(league, team, out, team_id=""):
+    """Merge ESPN's near-term scoreboard with a configured team's complete schedule.
+
+    Scoreboards are good for a live score but can omit unranked college teams. A stable
+    ESPN team ID keeps their schedule present and the merge replaces stale schedule
+    fields with the current scoreboard event when both endpoints know the same game.
+    """
+    base = _espn_base(league)
     now = datetime.now()
     d0, d1 = now - timedelta(days=4), now + timedelta(days=45)
-    fmt = lambda d: d.strftime("%Y%m%d")
-    errors = []
-    for url in (base + "scoreboard?dates=%s-%s" % (fmt(d0), fmt(d1)),
-                base + "scoreboard?limit=100&dates=%s-%s" % (fmt(d0), fmt(d1))):
-        try:
-            out["source"] = url
-            return _get_json(url).get("events") or []
-        except Exception as e:
-            errors.append(str(e))
-    try:   # week-sized chunks
-        evs, d = [], d0
-        while d < d1:
-            e2 = min(d + timedelta(days=6), d1)
-            out["source"] = base + "scoreboard?dates=%s-%s (chunks)" % (fmt(d0), fmt(d1))
-            evs += _get_json(base + "scoreboard?dates=%s-%s" % (fmt(d), fmt(e2))).get("events") or []
-            d = e2 + timedelta(days=1)
-        return evs
+    dates = "%s-%s" % (d0.strftime("%Y%m%d"), d1.strftime("%Y%m%d"))
+    errors, board, schedule = [], [], []
+    try:
+        board = _get_json(base + "scoreboard?limit=100&dates=" + dates).get("events") or []
     except Exception as e:
-        errors.append("chunks: " + str(e))
-    try:   # the team's own schedule (regular season and postseason)
-        want = team.lower().replace(".", "")
-        teams = _get_json(base + "teams").get("sports", [{}])[0].get("leagues", [{}])[0].get("teams", [])
-        tid = next(t["team"]["id"] for t in teams if want in t["team"].get("displayName", "").lower().replace(".", ""))
-        evs = []
-        for st in ("", "?seasontype=3", "?fixture=true"):
+        errors.append("scoreboard: " + str(e))
+
+    resolved_id = str(team_id or "").strip() or _team_id(league, team)
+    if not resolved_id:
+        # A scoreboard event can still provide a stable ID for a legacy name-only source.
+        for event in board:
+            for competitor in ((event.get("competitions") or [{}])[0].get("competitors") or []):
+                if _team_is(competitor, "", team):
+                    resolved_id = str((competitor.get("team") or {}).get("id") or "")
+                    break
+            if resolved_id:
+                break
+    if resolved_id:
+        for suffix in ("", "?seasontype=3"):
             try:
-                evs += _get_json(base + "teams/%s/schedule%s" % (tid, st)).get("events") or []
+                schedule.extend(_get_json(base + "teams/%s/schedule%s" % (resolved_id, suffix)).get("events") or [])
             except Exception as e:
-                errors.append("schedule%s: %s" % (st, e))
-        seen, uniq = set(), []
-        for ev in evs:
-            if ev.get("id") not in seen:
-                seen.add(ev.get("id")); uniq.append(ev)
-        out["source"] = base + "teams/%s/schedule" % tid
-        if uniq:
-            return uniq
-    except Exception as e:
-        errors.append("teams: " + str(e))
-    raise RuntimeError(" | ".join(errors)[:300])
+                errors.append("schedule%s: %s" % (suffix or " regular", e))
+    elif not board:
+        errors.append("team not found")
+
+    merged = {}
+    for event in schedule + board:
+        event_id = str(event.get("id") or "")
+        if not event_id:
+            continue
+        old = merged.get(event_id, {})
+        combined = dict(old)
+        combined.update(event)
+        merged[event_id] = combined
+    if not merged:
+        raise RuntimeError(" | ".join(errors)[:300] or "ESPN returned no games")
+    out["source"] = "espn"
+    if errors:
+        out["warnings"] = errors[:3]
+    return list(merged.values()), resolved_id
 
 
 def _iso_ts(v):
@@ -217,57 +258,169 @@ def _iso_ts(v):
         return 0
 
 
-TEAM_COLOR_CACHE = {}      # league -> (fetched_at, {team name: [main, alternate]})
+TEAM_COLOR_CACHE = {}      # league -> (fetched_at, {id, name and directory indexes})
 _HEX6 = re.compile(r"^[0-9a-fA-F]{6}$")
 
 
-def team_colors(league, team):
-    """The team's own colors, [main, alternate] as "#rrggbb", from ESPN's list of the league's teams (cached a day; an hour
-    after a failure). None when the league or the team isn't there: the Team tile then keeps its usual colors."""
+def _team_directory(league):
+    """Return the cached ESPN team directory for one league without exposing URLs elsewhere."""
     now = time.time()
     hit = TEAM_COLOR_CACHE.get(league)
     if not hit or now - hit[0] > (86400 if hit[1] else 3600):
-        names = {}
+        directory = {"by_id": {}, "by_name": {}, "rows": []}
         try:
-            url = "https://site.api.espn.com/apis/site/v2/sports/soccer/%s/teams" % league
-            for t in (_get_json(url).get("sports", [{}])[0].get("leagues", [{}])[0].get("teams") or []):
+            for t in (_get_json(_espn_base(league) + "teams").get("sports", [{}])[0].get("leagues", [{}])[0].get("teams") or []):
                 t = t.get("team") or {}
                 main = str(t.get("color") or "")
-                if not _HEX6.match(main):
-                    continue
                 alt = str(t.get("alternateColor") or "")
-                cols = ["#" + main.lower(), "#" + (alt if _HEX6.match(alt) else main).lower()]
+                cols = ["#" + main.lower(), "#" + (alt if _HEX6.match(alt) else main).lower()] if _HEX6.match(main) else None
+                row = {"id": str(t.get("id") or ""), "name": t.get("displayName") or "",
+                       "shortName": t.get("shortDisplayName") or t.get("name") or "",
+                       "abbreviation": t.get("abbreviation") or "", "logo": _safe_logo(t.get("logo")), "colors": cols}
+                if not row["name"]:
+                    continue
+                if row["id"]:
+                    directory["rows"].append(row)
+                    directory["by_id"][row["id"]] = row
                 for key in (t.get("displayName"), t.get("shortDisplayName"), t.get("abbreviation")):
                     if key:
-                        names[str(key).lower().replace(".", "").strip()] = cols
+                        directory["by_name"][_name_key(key)] = row
         except Exception:
-            names = {}
-        hit = TEAM_COLOR_CACHE[league] = (now, names)
-    want = team.lower().replace(".", "").strip()
-    if want in hit[1]:
-        return hit[1][want]
-    for name, cols in hit[1].items():
-        if want and len(want) >= 3 and (want in name or name in want):
-            return cols
+            directory = {}
+        hit = TEAM_COLOR_CACHE[league] = (now, directory)
+    return hit[1]
+
+
+def team_directory(league, query="", limit=50):
+    """A bounded, stable-ID directory for Controls' favorite-team search."""
+    try:
+        rows = list(_team_directory(league).get("rows") or [])
+    except Exception:
+        return []
+    want = _name_key(query)
+    if want:
+        rows = [row for row in rows if want in _name_key(row["name"]) or want in _name_key(row["shortName"])
+                or want in _name_key(row["abbreviation"])]
+    return rows[:max(1, min(int(limit or 50), 100))]
+
+
+def _team_id(league, team):
+    directory = _team_directory(league)
+    want = _name_key(team)
+    row = directory.get("by_name", {}).get(want)
+    if row:
+        return row["id"]
+    if len(want) >= 3:
+        for name, candidate in directory.get("by_name", {}).items():
+            if want in name or name in want:
+                return candidate["id"]
+    return ""
+
+
+def team_colors(league, team, team_id=""):
+    """Return ESPN team colors, or None so the tile can keep its normal palette."""
+    directory = _team_directory(league)
+    row = directory.get("by_id", {}).get(str(team_id or ""))
+    if row is None:
+        row = directory.get("by_name", {}).get(_name_key(team))
+    if row is None and len(_name_key(team)) >= 3:
+        for name, candidate in directory.get("by_name", {}).items():
+            if _name_key(team) in name or name in _name_key(team):
+                row = candidate
+                break
+    if row:
+        return row.get("colors")
     return None
 
 
-def team_matches(sid=""):
-    T = sources_load().get("teams") or []
-    src = next((t for t in T if t.get("id") == sid), T[0] if T else None)
-    if not src:
-        return {"team": "", "next": None, "last": None, "error": "no team set up"}
-    team, league = src.get("name") or "", src.get("league") or "usa.1"
-    key = team + "|" + league
-    TEAM_CACHE = TEAM_CACHES.setdefault(key, {"at": 0, "key": key, "data": None})
-    d = TEAM_CACHE["data"]
-    hot = bool(d and d.get("next") and (d["next"].get("live") or abs(_iso_ts(d["next"].get("date")) - time.time()) < 3 * 3600))
-    if d is not None and time.time() - TEAM_CACHE["at"] < (60 if hot else 600):
-        return TEAM_CACHE["data"]
-    out = {"team": team, "league": league, "next": None, "last": None, "error": None}
+def _team_is(competitor, team_id, team):
+    candidate = competitor.get("team") or {}
+    if team_id and str(candidate.get("id") or "") == str(team_id):
+        return True
+    want = _name_key(team)
+    return bool(want) and want in (_name_key(candidate.get("displayName")) or _name_key(candidate.get("shortDisplayName")))
+
+
+def _broadcasts(comp):
+    names = []
+    for group in (comp.get("geoBroadcasts") or []) + (comp.get("broadcasts") or []):
+        media = group.get("media") if isinstance(group, dict) else group
+        if isinstance(media, dict):
+            media = [media]
+        for item in media or []:
+            if isinstance(item, str):
+                names.append(item)
+            elif isinstance(item, dict):
+                names.append(item.get("shortName") or item.get("name") or "")
+        if isinstance(group, dict):
+            names.extend(group.get("names") or [])
+    return ", ".join(dict.fromkeys(str(name) for name in names if name))
+
+
+def _rank(competitor):
+    value = ((competitor.get("curatedRank") or {}).get("current"))
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _espn_game(event, team, team_id):
+    comp = (event.get("competitions") or [{}])[0]
+    competitors = comp.get("competitors") or []
+    me = next((row for row in competitors if _team_is(row, team_id, team)), None)
+    if not me:
+        return None
+    opponent = next((row for row in competitors if row is not me), {})
+    status_type = (comp.get("status") or event.get("status") or {}).get("type") or {}
+    state = str(status_type.get("state") or "").lower()
+    status = status_type.get("shortDetail") or status_type.get("detail") or status_type.get("description") or ""
+    status_key = _name_key(" ".join([state, status, str(status_type.get("name") or "")]))
+    canceled = "cancel" in status_key or "abandon" in status_key
+    postponed = "postpon" in status_key
+    live = state == "in" and not canceled
+    done = bool(status_type.get("completed")) and not canceled
+    us, them = _score(me.get("score")), _score(opponent.get("score"))
+    if not live and not done:
+        us = them = None
+    winner = me.get("winner")
+    if winner is None and done and isinstance(us, int) and isinstance(them, int):
+        winner = us > them
+    notes = " ".join(note.get("headline", "") for note in (comp.get("notes") or []))
+    rank = {"team": _rank(me), "opponent": _rank(opponent)}
+    return {"id": str(event.get("id") or ""), "date": event.get("date"), "home": me.get("homeAway") == "home",
+            "opp": (opponent.get("team") or {}).get("shortDisplayName") or (opponent.get("team") or {}).get("displayName") or "?",
+            "logo": _safe_logo((me.get("team") or {}).get("logo")), "oppLogo": _safe_logo((opponent.get("team") or {}).get("logo")),
+            "us": us, "them": them, "done": done, "live": live, "canceled": canceled, "postponed": postponed,
+            "clock": status if live else "", "status": status, "winner": winner, "note": notes,
+            "venue": (comp.get("venue") or {}).get("fullName") or "", "broadcast": _broadcasts(comp), "rank": rank}
+
+
+def _team_ttl(data, now):
+    next_game = data.get("next") or {}
+    return 60 if next_game.get("live") or abs(_iso_ts(next_game.get("date")) - now) < 3 * 3600 else 600
+
+
+def _cached_team(entry, stale=False, error=""):
+    """Give callers an isolated status view without mutating the last good result."""
+    out = dict(entry["data"])
+    provider = dict(out.get("provider") or {})
+    provider.update({"lastSuccess": round(entry.get("success", 0)), "stale": bool(stale)})
+    if entry.get("retry"):
+        provider["retryAfter"] = round(entry["retry"])
+    out["provider"] = provider
+    out["stale"] = bool(stale)
+    if stale:
+        out["error"] = error or "Sports are temporarily unavailable. Showing the last update."
+    return out
+
+
+def _fetch_team(team, league, team_id):
+    out = {"team": team, "teamId": team_id, "league": league, "next": None, "last": None, "error": None}
     try:
         games = None
-        if league.startswith("usa.1"):
+        if league == "usa.1":
             try:
                 games, warn = _mls_games(team)
                 out["source"] = "mls"
@@ -278,41 +431,83 @@ def team_matches(sid=""):
             except Exception as e:
                 out["mls_error"] = str(e)[:200]
         if games is None:
-            j = {"events": _espn_events(league, team, out)}
-            want = team.lower().replace(".", "")
-            games = []
-            for ev in j.get("events") or []:
-                comp = (ev.get("competitions") or [{}])[0]
-                sides = comp.get("competitors") or []
-                mine = [c for c in sides if want in (c.get("team", {}).get("displayName", "").lower().replace(".", ""))]
-                if not mine:
-                    continue
-                me = mine[0]
-                opp = next((c for c in sides if c is not me), {})
-                st = (comp.get("status") or ev.get("status") or {}).get("type", {})
-                notes = " ".join(n.get("headline", "") for n in (comp.get("notes") or []))
-                games.append({
-                    "date": ev.get("date"), "home": me.get("homeAway") == "home",
-                    "opp": opp.get("team", {}).get("shortDisplayName") or opp.get("team", {}).get("displayName", "?"),
-                    "us": _score(me.get("score")), "them": _score(opp.get("score")),
-                    "done": bool(st.get("completed")), "live": st.get("state") == "in",
-                    "clock": st.get("shortDetail", ""), "winner": me.get("winner"),
-                    "note": notes, "venue": (comp.get("venue") or {}).get("fullName", ""),
-                })
+            events, resolved_id = _espn_events(league, team, out, team_id)
+            if resolved_id:
+                out["teamId"] = resolved_id
+            games = [game for game in (_espn_game(event, team, out["teamId"]) for event in events) if game]
         games.sort(key=lambda g: g["date"] or "")
         done = [g for g in games if g["done"]]
-        upcoming = [g for g in games if not g["done"] and (g["live"] or _iso_ts(g["date"]) > time.time() - 3 * 3600)]
+        upcoming = [g for g in games if not g["done"] and not g.get("canceled") and
+                    (g["live"] or _iso_ts(g["date"]) > time.time() - 3 * 3600)]
         out["last"] = done[-1] if done else None
         out["next"] = upcoming[0] if upcoming else None
         out["upcoming"] = upcoming[:5]
     except Exception as e:
-        out["error"] = str(e)[:200]
+        raise RuntimeError(str(e)[:200])
     try:
-        out["colors"] = team_colors(league, team)
+        out["colors"] = team_colors(league, team, out["teamId"])
     except Exception:
         out["colors"] = None
-    TEAM_CACHE.update(at=time.time(), key=key, data=out)
+    try:
+        row = _team_directory(league).get("by_id", {}).get(out["teamId"])
+        out["logo"] = row.get("logo") if row else ""
+    except Exception:
+        out["logo"] = ""
+    out["empty"] = not games
+    out["provider"] = {"name": "MLS" if out.get("source") == "mls" else "ESPN", "stale": False}
+    out["stale"] = False
     return out
+
+
+def sports_health(sources):
+    out = []
+    with TEAM_LOCK:
+        for src in sources:
+            name, league = src.get("name") or "", src.get("league") or "usa.1"
+            team_id = str(src.get("teamId") or src.get("team_id") or "")
+            entry = TEAM_CACHES.get(name + "|" + league + "|" + team_id) or {}
+            data = entry.get("data") or {}
+            out.append({"name": name, "provider": (data.get("provider") or {}).get("name") or "ESPN",
+                        "lastSuccess": entry.get("success") or None, "stale": bool(entry.get("fails"))})
+    return out
+
+
+def team_matches(sid=""):
+    T = sources_load().get("teams") or []
+    src = next((t for t in T if t.get("id") == sid), T[0] if T else None)
+    if not src:
+        return {"team": "", "next": None, "last": None, "upcoming": [], "empty": True, "error": "no team set up"}
+    team, league = src.get("name") or "", src.get("league") or "usa.1"
+    team_id = str(src.get("teamId") or src.get("team_id") or "")
+    key = team + "|" + league + "|" + team_id
+    now = time.time()
+    with TEAM_LOCK:
+        entry = TEAM_CACHES.setdefault(key, {"at": 0, "success": 0, "retry": 0, "fails": 0, "data": None, "refreshing": False})
+        if entry["data"] and now - entry["at"] < _team_ttl(entry["data"], now):
+            return _cached_team(entry)
+        if entry["data"] and now < entry["retry"]:
+            return _cached_team(entry, stale=True)
+        if entry["refreshing"]:
+            if entry["data"]:
+                return _cached_team(entry, stale=True)
+            return {"team": team, "teamId": team_id, "league": league, "next": None, "last": None,
+                    "upcoming": [], "empty": False, "loading": True, "error": None}
+        entry["refreshing"] = True
+    try:
+        fresh = _fetch_team(team, league, team_id)
+    except Exception:
+        with TEAM_LOCK:
+            entry["refreshing"] = False
+            entry["fails"] += 1
+            entry["retry"] = now + min(300, 15 * (2 ** min(entry["fails"], 4)))
+            if entry["data"] and now - entry["success"] <= TEAM_STALE_SECONDS:
+                return _cached_team(entry, stale=True)
+        return {"team": team, "teamId": team_id, "league": league, "next": None, "last": None,
+                "upcoming": [], "empty": False, "stale": False, "error": "Sports are temporarily unavailable.",
+                "provider": {"name": "ESPN", "stale": False}}
+    with TEAM_LOCK:
+        entry.update(at=now, success=now, retry=0, fails=0, data=fresh, refreshing=False)
+        return _cached_team(entry)
 
 
 # names used only inside functions: imported last, so these modules can use each other
