@@ -1,0 +1,1 @@
+- **Display and Controls sign-in.** Use a short PIN with an on-screen number pad.

@@ -36,6 +36,29 @@ class AccessTests(unittest.TestCase):
         self.assertFalse(self.gate.same_origin({"Origin": "https://somewhere.example", "Host": "dashboard.example"}))
         self.assertTrue(self.gate.same_origin({"Origin": "https://dashboard.example", "Host": "dashboard.example"}))
 
+    def test_pins_need_a_separate_signing_key(self):
+        codes = {access.ADMIN: b"01234567", access.DISPLAY: b"012345"}
+        with self.assertRaisesRegex(RuntimeError, "separate session key"):
+            access.Access(codes)
+        payload = "display.200"
+        first = access.Access(codes, session_key=b"a" * 32)
+        second = access.Access(codes, session_key=b"b" * 32)
+        self.assertNotEqual(first._signature(payload, access.DISPLAY), second._signature(payload, access.DISPLAY))
+        self.assertEqual(first.pins[access.DISPLAY], 6)
+        self.assertEqual(first.pins[access.ADMIN], 8)
+
+    def test_attempt_limits_are_separate_by_role_and_expire(self):
+        with patch.object(access.time, "monotonic", return_value=100):
+            for _ in range(access.CLIENT_ATTEMPTS):
+                self.assertEqual(self.gate._check_code("client", access.DISPLAY, b"incorrect"), 401)
+            self.assertEqual(self.gate._check_code("client", access.DISPLAY, b"d" * 32), 429)
+            self.assertEqual(self.gate._check_code("client", access.ADMIN, b"a" * 32), 303)
+            for n in range(access.ROLE_ATTEMPTS - access.CLIENT_ATTEMPTS):
+                self.assertEqual(self.gate._check_code(str(n), access.DISPLAY, b"incorrect"), 401)
+            self.assertEqual(self.gate._check_code("another-client", access.DISPLAY, b"d" * 32), 429)
+        with patch.object(access.time, "monotonic", return_value=100 + access.ATTEMPT_WINDOW):
+            self.assertEqual(self.gate._check_code("client", access.DISPLAY, b"d" * 32), 303)
+
 
 class ContextTests(unittest.TestCase):
     def setUp(self):

@@ -15,6 +15,10 @@ ADMIN = "admin"
 DISPLAY = "display"
 TTL = {ADMIN: 12 * 3600, DISPLAY: 90 * 86400}
 ENTRY = {ADMIN: "/control", DISPLAY: "/dash"}
+PIN_DIGITS = {ADMIN: 8, DISPLAY: 6}
+ATTEMPT_WINDOW = 300
+CLIENT_ATTEMPTS = 5
+ROLE_ATTEMPTS = 24
 DISPLAY_GET = frozenset({
     "/", "/index.html", "/dash", "/dash/content", "/dashboard", "/config", "/events", "/version",
     "/team", "/photos", "/tiles.js", "/radar", "/space", "/iss", "/planes", "/tile-fetch", "/meals",
@@ -40,20 +44,41 @@ def from_environment():
     if not (admin_path and display_path):
         raise RuntimeError("Controls and display code files are required")
     codes = {ADMIN: Path(admin_path).read_bytes().strip(), DISPLAY: Path(display_path).read_bytes().strip()}
-    if codes[ADMIN] == codes[DISPLAY] or any(not 24 <= len(code) <= 256 for code in codes.values()):
-        raise RuntimeError("Controls and display codes must be different and at least 24 characters")
-    return Access(codes, _on("COUNTERTOP_SECURE_COOKIES"))
+    filename = os.environ.get("COUNTERTOP_SESSION_KEY_FILE")
+    session_key = None
+    if filename:
+        try:
+            session_key = bytes.fromhex(Path(filename).read_text(encoding="ascii").strip())
+            if len(session_key) != 32:
+                raise ValueError("incorrect length")
+        except FileNotFoundError:
+            pass  # Existing installations with long codes may still use those codes.
+        except ValueError:
+            raise RuntimeError("The session key file must contain 32 random bytes in hexadecimal") from None
+    return Access(codes, secure=_on("COUNTERTOP_SECURE_COOKIES"), session_key=session_key)
 
 
 class Access:
-    def __init__(self, codes, secure=False):
+    def __init__(self, codes, secure=False, session_key=None):
+        if codes[ADMIN] == codes[DISPLAY]:
+            raise RuntimeError("Controls and display codes must be different")
+        self.pins = {role: PIN_DIGITS[role] for role, code in codes.items() if len(code) == PIN_DIGITS[role] and code.isdigit()}
+        if any(role not in self.pins and not 24 <= len(code) <= 256 for role, code in codes.items()):
+            raise RuntimeError("Use a six-digit display PIN, an eight-digit Controls PIN, or access codes of at least 24 characters")
+        if self.pins and (session_key is None or len(session_key) < 32):
+            raise RuntimeError("PIN sign-in requires a separate session key file")
         self.codes = codes
+        self.signing_keys = {
+            role: hmac.new(session_key, b"countertop-code:" + role.encode("ascii") + b":" + code, hashlib.sha256).digest()
+            if session_key else code for role, code in codes.items()
+        }
         self.secure = secure
         self.attempts = OrderedDict()
+        self.role_attempts = {}
         self.lock = threading.Lock()
 
     def _signature(self, payload, role):
-        return hmac.new(self.codes[role], ("countertop-session:" + payload).encode("ascii"), hashlib.sha256).hexdigest()
+        return hmac.new(self.signing_keys[role], ("countertop-session:" + payload).encode("ascii"), hashlib.sha256).hexdigest()
 
     def _cookie(self, value, age):
         return f"{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}" + ("; Secure" if self.secure else "")
@@ -93,17 +118,57 @@ class Access:
 
     def _login_page(self, handler, role, error="", status=200):
         title = "Countertop Controls" if role == ADMIN else "Connect this display"
+        digits = self.pins.get(role)
+        if digits:
+            field = f'<input id="code" name="code" type="password" inputmode="numeric" pattern="[0-9]{{{digits}}}" maxlength="{digits}" aria-describedby="pin-help" required>'
+            help_text = f'<p id="pin-help">Enter your {digits}-digit code.</p>'
+            buttons = "".join(f'<button type="button" data-key="{n}">{n}</button>' for n in range(1, 10))
+            pad = ('<div id="keypad" class="keypad" role="group" aria-label="Number pad">' + buttons +
+                   '<button type="button" data-key="clear">Clear</button><button type="button" data-key="0">0</button>'
+                   '<button type="button" data-key="back" aria-label="Delete last digit">&#9003;</button></div>')
+            script = ('<script>document.getElementById("keypad").addEventListener("click",function(event){'
+                      'var key=event.target.getAttribute("data-key"),field=document.getElementById("code");'
+                      'if(key==="clear")field.value="";else if(key==="back")field.value=field.value.slice(0,-1);'
+                      'else if(key!==null&&field.value.length<field.maxLength)field.value+=key;});</script>')
+        else:
+            field = ('<input name="code" type="password" autocomplete="current-password" '
+                     'autocapitalize="none" maxlength="256" required autofocus>')
+            help_text = pad = script = ""
         html = (f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
                 f'content="width=device-width,initial-scale=1"><title>{title}</title><style>'
                 'body{font:1.1rem system-ui,sans-serif;background:#14232c;color:#f4f7f8;margin:0;padding:24px}'
-                'main{max-width:28rem;margin:12vh auto}input,button{box-sizing:border-box;font:inherit;'
+                'main{max-width:28rem;margin:5vh auto}input,button{box-sizing:border-box;font:inherit;'
                 'display:block;width:100%;padding:.8rem;margin:.5rem 0 1rem;border-radius:.4rem}'
+                '.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}'
+                '.keypad button{margin:0;padding:.5rem;min-height:3rem;cursor:pointer}'
+                '#code{letter-spacing:.35em;font-size:1.4rem}'
                 'label{display:block}a{color:#abe0ee}</style><main>'
-                f'<h1>{title}</h1><p role="status">{error}</p><form method="post" action="/access/{role}">'
-                '<label>Access code<input name="code" type="password" autocomplete="current-password" '
-                'autocapitalize="none" maxlength="256" required autofocus></label><button>Continue</button></form>'
-                '<a href="/access/display">Display</a> · <a href="/access/admin">Controls</a></main></html>')
+                f'<h1>{title}</h1>{help_text}<p role="status">{error}</p><form method="post" action="/access/{role}">'
+                f'<label>Access code{field}</label>{pad}<button>Continue</button></form>'
+                f'<a href="/access/display">Display</a> · <a href="/access/admin">Controls</a></main>{script}</html>')
         handler._send(status, html.encode(), "text/html; charset=utf-8", {"X-Frame-Options": "DENY"})
+
+    def _check_code(self, client, role, code):
+        now = time.monotonic()
+        key = (client, role)
+        with self.lock:
+            until, count = self.attempts.get(key, (0, 0))
+            role_until, role_count = self.role_attempts.get(role, (0, 0))
+            if now >= until:
+                until, count = now + ATTEMPT_WINDOW, 0
+            if now >= role_until:
+                role_until, role_count = now + ATTEMPT_WINDOW, 0
+            if count >= CLIENT_ATTEMPTS or role_count >= ROLE_ATTEMPTS:
+                return 429
+            if hmac.compare_digest(code, self.codes[role]):
+                self.attempts.pop(key, None)
+                return 303
+            self.attempts[key] = (until, count + 1)
+            self.attempts.move_to_end(key)
+            if len(self.attempts) > 512:
+                self.attempts.popitem(last=False)
+            self.role_attempts[role] = (role_until, role_count + 1)
+            return 401
 
     def login(self, handler, role):
         if not self.same_origin(handler.headers):
@@ -118,27 +183,12 @@ class Access:
             form = parse_qs(handler.rfile.read(size).decode("utf-8", "replace"), max_num_fields=8)
         except ValueError:
             return handler._send(400)
-        code = form.get("code", [""])[0].encode()
-        now = time.time()
-        ip = handler.client_address[0]
-        with self.lock:
-            until, count = self.attempts.get(ip, (now + 60, 0))
-            if now > until:
-                until, count = now + 60, 0
-            if count >= 20:
-                return handler._send(429, b"Try again in one minute")
-            if not hmac.compare_digest(code, self.codes[role]):
-                self.attempts[ip] = (until, count + 1)
-                self.attempts.move_to_end(ip)
-                if len(self.attempts) > 512:
-                    self.attempts.popitem(last=False)
-                accepted = False
-            else:
-                self.attempts.pop(ip, None)
-                accepted = True
-        if not accepted:
+        result = self._check_code(handler.client_address[0], role, form.get("code", [""])[0].encode())
+        if result == 429:
+            return self._login_page(handler, role, "Too many tries. Try again in a few minutes.", 429)
+        if result == 401:
             return self._login_page(handler, role, "Check the access code and try again.", 401)
-        payload = f"{role}.{int(now) + TTL[role]}"
+        payload = f"{role}.{int(time.time()) + TTL[role]}"
         cookie = self._cookie(f"{payload}.{self._signature(payload, role)}", TTL[role])
         return handler._send(303, extra={"Location": ENTRY[role], "Set-Cookie": cookie})
 

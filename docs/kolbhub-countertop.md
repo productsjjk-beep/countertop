@@ -9,18 +9,17 @@ Create a private data directory and separate access-code directory as the user w
 ```sh
 install -d -m 0700 work .countertop-secrets
 umask 077
-for name in admin-code display-code camera-event-token; do
-  if [ ! -e ".countertop-secrets/$name" ]; then
-    openssl rand -hex 16 > ".countertop-secrets/$name"
-  fi
-done
+test -e .countertop-secrets/admin-code || python3 -c 'import secrets; print(f"{secrets.randbelow(10**8):08d}")' > .countertop-secrets/admin-code
+test -e .countertop-secrets/display-code || python3 -c 'import secrets; print(f"{secrets.randbelow(10**6):06d}")' > .countertop-secrets/display-code
+test -e .countertop-secrets/session-key || openssl rand -hex 32 > .countertop-secrets/session-key
+test -e .countertop-secrets/camera-event-token || openssl rand -hex 24 > .countertop-secrets/camera-event-token
 docker compose config --quiet
 docker compose build dashboard
 docker compose up -d --wait dashboard
 docker compose ps
 ```
 
-Open `/control` with the Controls code. On the Echo Show, open `/dash` in Silk with the separate display code, then tap once for the existing full-screen behavior. The display remembers its access for 90 days. The Controls session lasts 12 hours. Put the access codes in your normal password manager. Enable `COUNTERTOP_SECURE_COOKIES=1` on a private HTTPS proxy that preserves the browser's Host header. A direct HTTP connection depends on the privacy of the household LAN. Keep all code files, Meals keys, and Home Assistant tokens private.
+Open `/control` with the eight-digit Controls PIN. On the Echo Show, open `/dash` in Silk and tap the six-digit display PIN on the page's number pad, then tap once for the existing full-screen behavior. Include any leading zeros. The display remembers its access for 90 days. The Controls session lasts 12 hours. PIN sessions use the separate private `session-key` file. Replacing a PIN prompts that role to sign in again. Enable `COUNTERTOP_SECURE_COOKIES=1` on a private HTTPS proxy that preserves the browser's Host header. A direct HTTP connection depends on the privacy of the household LAN. Keep the PINs, session key, Meals keys, and Home Assistant tokens private.
 
 The app uses one unprivileged container, read-only application files and its own writable data directory. `/healthz` checks the server process. Controls → Status shows the separate feed and dashboard checks. The application can start with any feed offline.
 

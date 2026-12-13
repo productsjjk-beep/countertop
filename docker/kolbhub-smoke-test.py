@@ -34,6 +34,7 @@ def launch(image, root):
     return docker("run", "--detach", "--user", f"{os.getuid()}:{os.getgid()}", "--publish", "127.0.0.1::8090",
                   "--env", "COUNTERTOP_ADMIN_CODE_FILE=/run/countertop/admin-code",
                   "--env", "COUNTERTOP_DISPLAY_CODE_FILE=/run/countertop/display-code",
+                  "--env", "COUNTERTOP_SESSION_KEY_FILE=/run/countertop/session-key",
                   "--env", "COUNTERTOP_CAMERA_EVENT_TOKEN_FILE=/run/countertop/camera-event-token",
                   "--mount", f"type=bind,source={root / 'data'},target=/app/work",
                   "--mount", f"type=bind,source={root / 'access'},target=/run/countertop,readonly",
@@ -61,7 +62,8 @@ def login(browser, base, role, code):
 
 
 def smoke(image):
-    codes = {name: secrets.token_urlsafe(24) for name in ("admin-code", "display-code", "camera-event-token")}
+    codes = {"admin-code": f"{secrets.randbelow(10 ** 8):08d}", "display-code": f"{secrets.randbelow(10 ** 6):06d}",
+             "session-key": secrets.token_hex(32), "camera-event-token": secrets.token_urlsafe(24)}
     with TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "data").mkdir()
@@ -77,6 +79,10 @@ def smoke(image):
         try:
             base = wait(container)
             request(anonymous, base, "/config", expected=401)
+            for role, length in (("display", 6), ("admin", 8)):
+                page = request(anonymous, base, "/access/" + role)
+                assert b'id="keypad"' in page and f'maxlength="{length}"'.encode() in page
+                assert codes[role + "-code"].encode() not in page
             login(admin, base, "admin", codes["admin-code"])
             login(display, base, "display", codes["display-code"])
             assert json.loads(request(display, base, "/config"))["displayOnly"] is True
