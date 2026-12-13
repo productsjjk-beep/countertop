@@ -10,10 +10,11 @@ function ipadHomeURL(value){
 
 function ipadHomeSource(tile){
   const id = tile.s.connection || "";
-  return (SOURCES.homeassistant || []).find(source => source.id === id) || null;
+  return (SOURCES.homeassistant || []).find(source => id ? source.id === id : !!source.embedUrl) || null;
 }
 
 function ipadHomeRelease(el){
+  clearTimeout(el._ipadHomeWait);
   const frame = el && el.querySelector("iframe");
   if (frame) frame.removeAttribute("src");
 }
@@ -29,18 +30,25 @@ Tile("ipad-home", {
   render(el){
     const source = ipadHomeSource(this), url = ipadHomeURL(source && source.embedUrl);
     const title = this.s.title || source && source.name || this.t("Home");
+    if (el._ipadHomeURL === url && el._ipadHomeTitle === title && el.firstChild) return;
     const esc = this.esc.bind(this);
     ipadHomeRelease(el);
     el._ipadHomeURL = url;
+    el._ipadHomeTitle = title;
     el.innerHTML = '<h3>' + esc(title) + '</h3><div class="ipad-home-stage">' +
-      (url ? '<iframe data-ipad-home title="' + esc(title) + '" referrerpolicy="no-referrer" loading="lazy"></iframe>' :
+      (url ? '<iframe data-ipad-home title="' + esc(title) + '" referrerpolicy="no-referrer"></iframe><p class="ipad-home-status" role="status" hidden></p>' :
         '<div class="ipad-home-empty">' + esc(this.t("Choose a trusted Home Assistant view in Controls")) + '</div>') +
       '</div>' + (url && this.s.showLink !== false ? '<a class="ipad-home-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' +
         esc(this.t("Open Home Assistant")) + '</a>' : '');
   },
   show(el){
-    const frame = el.querySelector("iframe");
-    if (frame && el._ipadHomeURL) frame.src = el._ipadHomeURL;
+    const frame = el.querySelector("iframe"), status = el.querySelector(".ipad-home-status");
+    if (!frame || !el._ipadHomeURL) return;
+    status.textContent = this.t("Loading Home Assistant…");
+    status.hidden = false;
+    frame.onload = () => { clearTimeout(el._ipadHomeWait); status.hidden = true; };
+    el._ipadHomeWait = setTimeout(() => { status.textContent = this.t("Home Assistant is taking a while. Try the direct link."); }, 12000);
+    frame.src = el._ipadHomeURL;
   },
   hide(el){ ipadHomeRelease(el); }
 });

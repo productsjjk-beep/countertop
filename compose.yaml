@@ -6,8 +6,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile.kolbhub
       args:
-        COUNTERTOP_RELEASE: ${COUNTERTOP_RELEASE:-0.8.3-kolbhub.4}
-    image: kolbhub-countertop:${COUNTERTOP_RELEASE:-0.8.3-kolbhub.4}
+        COUNTERTOP_RELEASE: ${COUNTERTOP_RELEASE:-0.8.3-kolbhub.5}
+    image: kolbhub-countertop:${COUNTERTOP_RELEASE:-0.8.3-kolbhub.5}
     container_name: kolbhub-countertop
     restart: unless-stopped
     user: "${COUNTERTOP_UID:-1000}:${COUNTERTOP_GID:-1000}"
