@@ -1,0 +1,10 @@
+.m-kh-scoreboard,.m-kh-upcoming{display:flex;flex-direction:column;gap:.55em}
+.m-kh-scoreboard .kh-row,.m-kh-upcoming .kh-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2em .7em;align-items:center;padding:.38em 0;border-top:1px solid rgba(255,255,255,.16)}
+.m-kh-scoreboard .kh-row:first-of-type,.m-kh-upcoming .kh-row:first-of-type{border-top:0}
+.kh-sports-logo{width:1.55em;height:1.55em;object-fit:contain;vertical-align:middle;margin-right:.35em}
+.kh-team{font-weight:700}
+.kh-opponent{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kh-score{font-variant-numeric:tabular-nums;font-weight:700}
+.kh-live{color:#ff6f6f;font-weight:800;font-size:.8em}
+.kh-meta{grid-column:1/-1;color:var(--muted);font-size:.78em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kh-stale{color:#d6ac5b;font-size:.78em}

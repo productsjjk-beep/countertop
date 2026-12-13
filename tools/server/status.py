@@ -133,7 +133,7 @@ def status_view():
             probs.append(["bad", "Home Assistant \u201c%s\u201d: %s" % (h.get("name") or "Home Assistant", st.get("error"))])
 
     recipes = []
-    for sid, st in sorted(MEAL_STATUS.items()):
+    for sid, st in sorted({**MEAL_STATUS, **PLAN_STATUS}.items()):
         recipes.append({"name": st["name"], "service": st["service"], "at": st["at"], "ok": st["ok"], "error": st.get("error") or ""})
         if not st["ok"]:
             probs.append(["warn", "Meal ideas (%s): %s" % (st["name"], st["error"])])
@@ -152,7 +152,7 @@ def status_view():
     update = bool(cur and new and new > cur)
     level = "bad" if any(p[0] == "bad" for p in probs) else "warn" if probs else "ok"
     return {
-        "version": VERSION, "repo": REPO,
+        "version": VERSION, "release": os.environ.get("COUNTERTOP_RELEASE", ""), "repo": REPO,
         "latest": {"tag": LATEST["tag"], "name": LATEST["name"], "url": LATEST["url"], "checkedAgo": _ago(LATEST["checked"]),
                    "error": LATEST["error"], "on": updates_on()},
         "update": update,
@@ -164,6 +164,9 @@ def status_view():
         "calendars": [dict(c, ago=_ago(c["at"])) for c in cals],
         "homeassistant": [dict(h, ago=_ago(h["at"])) for h in homes],
         "recipes": [dict(r, ago=_ago(r["at"])) for r in recipes],
+        "cameras": [dict(c, ago=_ago(c.get("lastSuccess"))) for c in doorbell.camera_health()],
+        "sports": [dict(s, ago=_ago(s.get("lastSuccess"))) for s in sports_health(src.get("teams", []))],
+        "context": dict(context.decision(), history=context.history()) if src.get("contextRules") else None,
         "list": dict(lst, ago=_ago(lst.get("at"))) if lst else None,
         "level": level, "problems": [p[1] for p in probs],
     }
@@ -339,6 +342,9 @@ from server import bench, sandbox, screenwatch, snapshot  # noqa: E402
 from server.config import CONFIG_PROBLEM, SERVER_START, config_load, lan_tiles  # noqa: E402
 from server.core import CAL_STATUS, CONSOLE, HERE, LOG, REPO, SCREEN, VERSION, WORK  # noqa: E402
 from server.feeds.meals import MEAL_STATUS  # noqa: E402
+from server.feeds.kolbhub import PLAN_STATUS  # noqa: E402
+from server.feeds.sports import sports_health  # noqa: E402
+from server import context, doorbell  # noqa: E402
 from server.homeassistant import HA_STATUS  # noqa: E402
 from server.lists import notes_view  # noqa: E402
 from server.sources import SOURCE_KINDS, sources_load  # noqa: E402

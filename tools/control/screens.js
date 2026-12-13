@@ -424,7 +424,7 @@ function srcItemScreen(k, id){
   let h = '<div class="big">' + (id === "new" ? "New " + esc(K.one) : esc(x.name || K.one)) + '</div>';
   let rows = "";
   const fieldVal = w => { const ch = (K.fields[w].choices || [])[0]; return x[w] || (Array.isArray(ch) ? ch[0] : ch); };
-  const curKind = K.fields.kind ? fieldVal("kind") : "";
+  const curKind = K.fields.kind ? fieldVal("kind") : K.fields.service ? fieldVal("service") : "";
   for (const f in K.fields){
     const F = K.fields[f], a = 'data-sf="' + f + '"';
     const lbl = (F.labelBy && F.labelBy[curKind]) || F.label;
@@ -437,9 +437,14 @@ function srcItemScreen(k, id){
     else if (F.type === "choice"){
       const ch = F.choices.map(c => Array.isArray(c) ? c : [c, c]), cur = x[f] || ch[0][0];
       inp = '<div class="row col"><div class="t"><b>' + esc(lbl) + '</b></div><select ' + a + '>' + ch.map(([v, l]) => '<option value="' + esc(v) + '"' + (v === cur ? " selected" : "") + '>' + esc(l) + '</option>').join("") + '</select>' + help + '</div>';
+    } else if (F.type === "page" || F.type === "source"){
+      const pages = (((mods.pages || {}).settings || {}).items || []).filter(p => p.on !== false);
+      const opts = F.type === "page" ? pages : (SRC[F.kind] || []);
+      inp = '<div class="row col"><div class="t"><b>' + esc(lbl) + '</b></div><select ' + a + '><option value="">Choose…</option>' +
+        opts.map(p => '<option value="' + esc(p.id) + '"' + (p.id === x[f] ? " selected" : "") + '>' + esc(p.name || p.id) + '</option>').join("") + '</select>' + help + '</div>';
     } else {
       const ph = F.secret && x[f + "Set"] ? (f === "url" ? "Saved and hidden. Paste a new link to replace it." : "Saved and hidden. Paste a new one to replace it.") : "";
-      inp = '<div class="row col"><div class="t"><b>' + esc(lbl) + '</b></div><input type="text" ' + a + ' value="' + esc(F.secret ? "" : x[f] || "") + '" placeholder="' + esc(ph) + '" autocapitalize="off" spellcheck="false">' + help + '</div>';
+      inp = '<div class="row col"><div class="t"><b>' + esc(lbl) + '</b></div><input type="' + (F.type === "date" ? "date" : "text") + '" ' + a + ' value="' + esc(F.secret ? "" : x[f] || "") + '" placeholder="' + esc(ph) + '" autocapitalize="off" spellcheck="false">' + help + '</div>';
     }
     rows += '<div data-fw="' + f + '"' + (hide ? " hidden" : "") + '>' + inp + '</div>';
   }
@@ -456,8 +461,10 @@ function srcItemScreen(k, id){
       "The same list as the List tile on the dashboard and /list on your phone. " + (x.daily ? "The ticks are cleared every day at 00:00; the items stay." : "Switch on “Clear the ticks every day at 00:00” above to use it as a daily checklist."));
   if (k === "homeassistant") h += sec("", '<button class="btnrow blue" data-sact="test" data-k="' + k + '" data-id="' + id + '">Test connection</button><div class="row" id="hatest" hidden></div>',
     "Checks the address and token without saving. Leave the token blank to test the one already saved.");
-  if (k === "recipes") h += sec("", '<button class="btnrow blue" data-sact="test" data-k="' + k + '" data-id="' + id + '">Test the key</button><div class="row" id="hatest" hidden></div>',
-    "Asks the service for one small thing without saving. Leave the key blank to test the one already saved.");
+  if (k === "recipes") h += sec("", '<button class="btnrow blue" data-sact="test" data-k="' + k + '" data-id="' + id + '">Test connection</button><div class="row" id="hatest" hidden></div>',
+    "Checks the source without saving. Leave a saved address or key blank to use it again.");
+  if (k === "teams") h += sec("Find a team", '<div class="row col"><label for="team-search">Team name</label><input id="team-search" type="search" autocomplete="off"></div>' +
+    '<button class="btnrow blue" data-sact="find-team" data-k="teams" data-id="' + esc(id) + '">Search ESPN</button><div class="row col" id="team-matches" aria-live="polite" hidden></div>');
   if (k === "albums") h += sec("", '<button class="btnrow blue" data-sact="test" data-k="' + k + '" data-id="' + id + '">Test album</button><div class="row" id="hatest" hidden></div>',
     "Checks the album or folder and counts how many photos it finds, without saving. Leave a saved key or password blank to test with it.");
   h += '<div class="saverow">' + (id === "new" ? "" : '<button class="red" data-sact="del" data-k="' + k + '" data-id="' + id + '" style="color:var(--bad)">Delete</button>') +
@@ -468,6 +475,7 @@ function srcItemScreen(k, id){
 async function srcAction(act, k, id){
   const K = KINDS[k], item = {id: id === "new" ? undefined : id};
   if (act === "test") return srcTest(k, id);
+  if (act === "find-team") return srcFindTeam();
   if (act === "save"){
     document.querySelectorAll("[data-sf]").forEach(el => {
       if (el.classList.contains("sw")){ item[el.dataset.sf] = el.classList.contains("on"); return; }
@@ -484,6 +492,31 @@ async function srcAction(act, k, id){
     const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status);
     SRC = j.sources; toast(act === "del" ? "Deleted" : "Saved", "ok"); stack.pop(); show(); pvRefresh();
   }catch(e){ toast("Didn't save: " + e.message, "bad"); }
+}
+async function srcFindTeam(){
+  const league = document.querySelector('[data-sf="league"]'), search = document.getElementById("team-search"), out = document.getElementById("team-matches");
+  if (!league || !search || !out) return;
+  const selectedLeague = league.value;
+  out.hidden = false; out.textContent = "Searching ESPN…";
+  try {
+    const response = await fetch("/team/directory?league=" + encodeURIComponent(selectedLeague) + "&q=" + encodeURIComponent(search.value.trim()), {cache:"no-store"});
+    const result = await response.json();
+    if (league.value !== selectedLeague || !out.isConnected) return;
+    const teams = result.teams || [];
+    if (!teams.length){ out.textContent = "No matching teams. Check the league or try another name."; return; }
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Matching ESPN teams");
+    select.add(new Option("Select a team", ""));
+    teams.forEach(t => select.add(new Option(t.name, t.id)));
+    select.onchange = () => {
+      const team = teams.find(t => t.id === select.value);
+      if (!team || league.value !== selectedLeague) return;
+      document.querySelector('[data-sf="teamId"]').value = team.id;
+      const name = document.querySelector('[data-sf="name"]');
+      if (!name.value.trim()) name.value = team.name;
+    };
+    out.replaceChildren(select);
+  } catch(e){ out.textContent = "Couldn't load teams from ESPN."; }
 }
 async function srcTest(k, id){
   const item = {id: id === "new" ? undefined : id}, out = document.getElementById("hatest");

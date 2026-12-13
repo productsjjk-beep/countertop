@@ -1,8 +1,11 @@
 """Sources: connections set up once in Setup (calendars, lists, teams, albums, cams, Home Assistant, recipes) and picked by tiles."""
 import json
+import re
 import threading
 import uuid
+from server import context
 from server.core import WORK
+from server.feeds.kolbhub import SERVICE as KOLBHUB_SRC, trusted_origin
 
 
 # ---------- Sources: connections set up once (Setup in Controls) and picked by tiles ----------
@@ -35,11 +38,15 @@ SOURCE_KINDS = {
             "url": {"label": "Address of the list", "type": "text", "secret": True, "when": {"kind": FROM_URL},
                     "help": "A link that shows the list: plain text with one item per line, a Markdown checklist, JSON, or an iCal (.ics) file of to-dos. Checked-off items are skipped. It stays on the server and is never shown again."}}},
     "teams": {"title": "Sports teams", "one": "team",
-        "desc": "Teams whose matches show on the Team, Week ahead and Month tiles. Soccer only for now.",
+        "desc": "Choose favorite teams for scores, upcoming games and the calendar.",
         "fields": {
             "name": {"label": "Team", "type": "text", "help": "The team's full name as ESPN writes it, e.g. Seattle Sounders FC"},
             "league": {"label": "League", "type": "choice", "choices": [["usa.1", "MLS"], ["usa.nwsl", "NWSL"], ["usa.usl.1", "USL Championship"], ["mex.1", "Liga MX"],
-                       ["eng.1", "Premier League"], ["esp.1", "LaLiga"], ["ger.1", "Bundesliga"], ["ita.1", "Serie A"], ["fra.1", "Ligue 1"], ["uefa.champions", "Champions League"]]}}},
+                       ["eng.1", "Premier League"], ["esp.1", "LaLiga"], ["ger.1", "Bundesliga"], ["ita.1", "Serie A"], ["fra.1", "Ligue 1"], ["uefa.champions", "Champions League"],
+                       ["football/nfl", "NFL"], ["football/college-football", "NCAA football"], ["basketball/nba", "NBA"],
+                       ["basketball/mens-college-basketball", "NCAA men's basketball"]]},
+            "teamId": {"label": "ESPN team ID", "type": "text", "help": "Find a team below to fill in its stable ID."},
+            "hideCalendar": {"label": "Hide this team from calendars", "type": "bool"}}},
     "albums": {"title": "Photo albums", "one": "album",
         "desc": "Photo albums and folders for the Photo frame tile and the Photos background: iCloud, a local folder, Nextcloud or ownCloud, Immich, Plex, Jellyfin or PhotoPrism.",
         "fields": {
@@ -123,15 +130,54 @@ SOURCE_KINDS = {
         "desc": "Where the Meal ideas tile finds breakfast, lunch, dinner and dessert ideas. With nothing set up, it uses TheMealDB's free key.",
         "fields": {
             "name": {"label": "Name", "type": "text", "help": "Shown in tile settings, e.g. TheMealDB or Spoonacular"},
-            "service": {"label": "Service", "type": "choice", "choices": [MEALDB_SRC, SPOON_SRC],
-                        "help": "TheMealDB: about 800 meals with photos, free to use. Spoonacular: hundreds of thousands of recipes with cook times; needs your own free API key."},
+            "service": {"label": "Provider", "type": "choice", "choices": [MEALDB_SRC, SPOON_SRC, KOLBHUB_SRC],
+                        "help": "Choose where meal ideas and approved meal plans come from."},
+            "baseUrl": {"label": "Meals address", "type": "text", "secret": True, "when": {"service": KOLBHUB_SRC},
+                        "help": "Use the origin configured on the Countertop server."},
+            "refresh": {"label": "Refresh interval in seconds", "type": "text", "when": {"service": KOLBHUB_SRC},
+                        "help": "Approved meals refresh every 60 seconds by default. Set 30 to 1800 seconds."},
+            "calendar": {"label": "Show dinners on calendars", "type": "bool", "when": {"service": KOLBHUB_SRC}},
+            "calendarColor": {"label": "Dinner calendar color", "type": "color", "when": {"service": KOLBHUB_SRC}},
             "key": {"label": "API key", "type": "text", "secret": True,
+                    "helpBy": {KOLBHUB_SRC: "Paste the dedicated read-only integration credential."},
                     "help": "TheMealDB: leave blank to use the shared free key, or paste the key you get as a supporter on themealdb.com. Spoonacular: sign up at spoonacular.com/food-api and copy the key from your profile (the free plan has 50 points a day, enough for a tile). It stays on the dashboard server and is never shown again."}}},
     "cams": {"title": "Live cams", "one": "cam",
         "desc": "YouTube live streams (zoo, aquarium, nature cams) for the Live cam tile.",
         "fields": {
             "name": {"label": "Name", "type": "text"},
             "url": {"label": "YouTube channel or video", "type": "text", "help": "A channel like @MontereyBayAquarium, a video link, or a video ID"}}},
+    "contextRules": {"title": "Dashboard modes", "one": "dashboard rule",
+        "desc": "Pick which dashboard page to show at certain times, during a favorite team's game, or when Home Assistant reports a state.",
+        "fields": {
+            "name": {"label": "Mode name", "type": "text"},
+            "page": {"label": "Dashboard page", "type": "page"},
+            "trigger": {"label": "When to switch", "type": "choice", "choices": [context.SCHEDULE, context.SPORT, context.HOME]},
+            "start": {"label": "Start time (24-hour)", "type": "text", "when": {"trigger": context.SCHEDULE}},
+            "until": {"label": "End time (24-hour)", "type": "text", "when": {"trigger": context.SCHEDULE}},
+            "days": {"label": "Days of the week", "type": "text", "help": "Leave blank for every day, or enter Mon, Tue, Wed, Thu, Fri, Sat, Sun."},
+            "dateFrom": {"label": "First date (optional)", "type": "date"},
+            "dateUntil": {"label": "Last date (optional)", "type": "date"},
+            "priority": {"label": "Priority", "type": "text", "help": "Higher numbers win between rules of the same type. The default is 0."},
+            "team": {"label": "Favorite team", "type": "source", "kind": "teams", "when": {"trigger": context.SPORT}},
+            "lead": {"label": "Minutes before kickoff", "type": "text", "when": {"trigger": context.SPORT}, "help": "Starts 30 minutes before by default."},
+            "haSource": {"label": "Home Assistant connection", "type": "source", "kind": "homeassistant", "when": {"trigger": context.HOME}},
+            "entity": {"label": "Home Assistant entity ID", "type": "text", "secret": True, "when": {"trigger": context.HOME}},
+            "state": {"label": "Entity state to match", "type": "text", "when": {"trigger": context.HOME}},
+            "night": {"label": "Apply nighttime restrictions during this mode", "type": "bool"},
+            "override": {"label": "Switch during a manual pause", "type": "bool"},
+            "disabled": {"label": "Disable this mode", "type": "bool"}}},
+    "doorbells": {"title": "Home Assistant cameras", "one": "camera",
+        "desc": "Choose cameras that can open over the dashboard when a Home Assistant automation runs or someone taps a camera tile.",
+        "fields": {
+            "name": {"label": "Camera name", "type": "text"},
+            "haSource": {"label": "Home Assistant connection", "type": "source", "kind": "homeassistant"},
+            "entity": {"label": "Camera entity ID", "type": "text", "secret": True, "help": "Use the Home Assistant entity ID for a camera that serves snapshots."},
+            "dingEntity": {"label": "Doorbell event entity (optional)", "type": "text", "secret": True, "help": "Use a Home Assistant event entity to show this camera when the doorbell rings."},
+            "eventKey": {"label": "Automation camera key (optional)", "type": "text", "secret": True, "help": "The key sent by the Home Assistant automation. Leave blank for a manually opened camera."},
+            "duration": {"label": "Display duration in seconds", "type": "text", "help": "The default is 30 seconds."},
+            "cooldown": {"label": "Event cooldown in seconds", "type": "text", "help": "The default is 15 seconds."},
+            "interruptCooking": {"label": "Show this camera over cooking", "type": "bool"},
+            "night": {"label": "Show this camera during night mode", "type": "bool"}}},
 }
 
 
@@ -191,10 +237,14 @@ def sources_write(d):
         tmp.replace(SOURCES_FILE)
 
 
-def sources_public():
+def sources_public(display=False):
     out = {}
     for k, items in sources_load().items():
         if k not in SOURCE_KINDS:
+            continue
+        if display:
+            fields = ("id", "name", "color", "kind", "daily", "service", "calendar", "calendarColor", "hideCalendar", "disabled")
+            out[k] = [{f: v for f, v in it.items() if f in fields} for it in items]
             continue
         sec = [f for f, v in SOURCE_KINDS[k]["fields"].items() if v.get("secret")]
         out[k] = [dict({f: v for f, v in it.items() if f not in sec}, **{f + "Set": bool(it.get(f)) for f in sec}) for it in items]
@@ -217,6 +267,40 @@ def sources_apply(body):
             del clean[f]
     d = sources_load()
     L = d[kind]
+    old = next((x for x in L if x.get("id") == item.get("id")), {})
+    if kind == "teams" and op != "delete":
+        league = clean.get("league") or old.get("league") or ""
+        team_id = clean.get("teamId", old.get("teamId", ""))
+        if (team_id and (not team_id.isascii() or not team_id.isdigit() or len(team_id) > 12)) or ("/" in league and not team_id):
+            raise ValueError("Choose a team from the ESPN team search first.")
+    if kind == "contextRules" and op != "delete":
+        from server.config import config_load
+        if op == "add" and len(L) >= 50:
+            raise ValueError("The dashboard can have up to 50 rules.")
+        candidate = dict(old, **{k: v for k, v in clean.items() if v != "" or not fields[k].get("secret")})
+        context.validate(candidate, d, config_load())
+    if kind == "doorbells" and op != "delete":
+        candidate = dict(old, **{k: v for k, v in clean.items() if v != "" or not fields[k].get("secret")})
+        if not re.fullmatch(r"camera\.[a-z0-9_]+", candidate.get("entity") or ""):
+            raise ValueError("Choose a Home Assistant camera entity.")
+        if candidate.get("dingEntity") and not re.fullmatch(r"event\.[a-z0-9_]+", candidate["dingEntity"]):
+            raise ValueError("Choose a Home Assistant event entity for the doorbell.")
+        if candidate.get("haSource") not in {s["id"] for s in d.get("homeassistant", [])}:
+            raise ValueError("Choose a Home Assistant connection.")
+        event_key = candidate.get("eventKey") or ""
+        if event_key and (not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", event_key) or
+                          any(s.get("eventKey") == event_key and s.get("id") != item.get("id") for s in L)):
+            raise ValueError("Enter a unique automation camera key using letters, numbers, dashes or underscores.")
+        context._integer(candidate.get("duration"), 30, 5, 300)
+        context._integer(candidate.get("cooldown"), 15, 0, 600)
+    provider_changed = kind == "recipes" and "service" in clean and clean["service"] != old.get("service")
+    if kind == "recipes" and op != "delete" and (clean.get("service") or old.get("service")) == KOLBHUB_SRC:
+        clean["baseUrl"] = trusted_origin(clean.get("baseUrl") or old.get("baseUrl"))
+        if not (clean.get("key") or (not provider_changed and old.get("key"))):
+            raise ValueError("Paste the dedicated read-only Meals credential first.")
+        seconds = clean.get("refresh", "")
+        if seconds and (not seconds.isascii() or not seconds.isdigit() or not 30 <= int(seconds) <= 1800):
+            raise ValueError("Choose a refresh interval between 30 and 1800 seconds.")
     if op == "add":
         L.append(dict({"id": _sid()}, **clean))
     else:
@@ -226,6 +310,9 @@ def sources_apply(body):
         if op == "delete":
             L.remove(cur)
         else:
+            if provider_changed:
+                for field in ("key", "baseUrl"):
+                    cur.pop(field, None)
             for f, v in clean.items():
                 if fields[f].get("secret") and not v:
                     continue           # blank = keep the link already saved

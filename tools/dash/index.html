@@ -7,6 +7,10 @@
 <!-- Home dashboard. Pages, tiles and settings come from GET /config; tile types from /tiles.js. Edit on screen (hold a tile) or at /control. -->
 <style>
 <!--#include dash/style.css-->
+<!--#include dash/context.css-->
+<!--#include dash/doorbell.css-->
+<!--#include dash/cooking.css-->
+<!--#include dash/sports.css-->
 </style>
 </head>
 <body>
@@ -42,6 +46,9 @@ window.addEventListener("error", function(e){
 <!--#include dash/designer.js-->
 <!--#include dash/demo.js-->
 <!--#include dash/looks.js-->
+<!--#include dash/context.js-->
+<!--#include dash/doorbell.js-->
+<!--#include dash/cooking.js-->
 </script>
 <script src="/tiles.js"></script>
 <script>boot();</script>

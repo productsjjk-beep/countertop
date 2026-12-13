@@ -152,6 +152,7 @@ function selectTile(id){
   if (name !== EDIT.page) goEditPage(name); else { stackTick(); edPaint(true); }
 }
 function editEnter(sel){
+  if (DISPLAY_ONLY) return;
   if (EDIT.on || SOLO || TRIAL_ID || !CFG) return;
   if (TRIAL){        // not while a layout is being tried: Save would keep it. Point at the banner instead.
     const b = document.getElementById("trialbar");
@@ -284,7 +285,7 @@ const px = r => ({left:r.left + "px", top:r.top + "px", width:r.width + "px", he
 const firstLine = t => { const m = String(t || "").match(/^.*?[.!?](\s|$)/); return m ? m[0].trim() : String(t || ""); };
 // what each kind of source is called (they are set up once in Controls → Setup and any tile can use them)
 const srcLc = t => t === "Home Assistant" ? t : t.toLowerCase();      // a product name keeps its capitals
-const SRCK = {calendars:["calendar", "Calendars"], lists:["list", "Lists"], teams:["team", "Sports teams"], albums:["album", "Photo albums"], cams:["camera", "Live cams"], homeassistant:["Home Assistant", "Home Assistant"], recipes:["recipe source", "Recipes"]};
+const SRCK = {calendars:["calendar", "Calendars"], lists:["list", "Lists"], teams:["team", "Sports teams"], albums:["album", "Photo albums"], cams:["camera", "Live cams"], homeassistant:["Home Assistant", "Home Assistant"], recipes:["recipe source", "Recipes"], doorbells:["camera", "Home Assistant cameras"]};
 
 function edPanel(force){
   const P = edPan(), pg = curPg(), s = EDIT.sel && (pg.slots || []).find(v => v.id === EDIT.sel);

@@ -43,10 +43,16 @@ function eventsOn(day, cals){
 }
 // sports: teams = team source ids (empty = all set up); returns [{g, team}] for matches that day
 function teamMatchesOn(day, teams){
-  const k = dayKey(day), out = [];
+  const k = dayKey(day), out = [], seen = new Set();
   for (const id of (teams && teams.length ? teams : Object.keys(STATE.teams))){
+    if ((SOURCES.teams || []).some(src => src.id === id && src.hideCalendar)) continue;
     const t = STATE.teams[id]; if (!t) continue;
-    for (const g of [t.next, t.last].concat(t.upcoming || [])) if (g && g.date && dayKey(new Date(g.date)) === k){ out.push({g, team:t.team, league:t.league}); break; }
+    for (const g of [t.next, t.last].concat(t.upcoming || [])){
+      if (!g || !g.date || g.canceled || dayKey(new Date(g.date)) !== k) continue;
+      const key = g.id ? `${t.league}:${g.id}` : `${id}:${g.date}:${g.opp}`;
+      if (seen.has(key)) continue;
+      seen.add(key); out.push({g, team:t.team, league:t.league});
+    }
   }
   return out;
 }

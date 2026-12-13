@@ -389,7 +389,12 @@ document.addEventListener("change", e => {
   if (d.sf){       // show only the fields that apply, and refresh per-kind labels and help text
     const cur = stack[stack.length - 1].split(":"), K = KINDS[cur[1]]; if (!K) return;
     const getVal = w => { const el = document.querySelector('[data-sf="' + w + '"]'); return el ? el.value : ""; };
-    const curKind = getVal("kind");
+    const curKind = getVal("kind") || getVal("service");
+    if (cur[1] === "teams" && d.sf === "league"){
+      const team = document.querySelector('[data-sf="teamId"]'), results = document.getElementById("team-matches");
+      if (team) team.value = "";
+      if (results) results.hidden = true;
+    }
     for (const f in K.fields){ const F = K.fields[f];
       const wrap = document.querySelector('[data-fw="' + f + '"]'); if (!wrap) continue;
       if (F.when) wrap.hidden = !srcWhenOk(F, getVal);

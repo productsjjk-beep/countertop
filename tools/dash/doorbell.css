@@ -1,0 +1,13 @@
+/* A camera snapshot is intentionally an overlay. It does not replace the page underneath,
+   including a cooking session, and closes cleanly when its short server-side lease ends. */
+#ct-camera{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;padding:4.5vh 5vw;background:rgba(4,8,15,.72);backdrop-filter:blur(5px)}
+#ct-camera[hidden]{display:none}
+.ct-camera-card{width:min(1280px,100%);max-height:91vh;overflow:hidden;border:1px solid rgba(255,255,255,.25);border-radius:22px;background:#111923;box-shadow:0 22px 80px rgba(0,0,0,.5)}
+.ct-camera-card header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px 24px;background:linear-gradient(90deg,rgba(255,255,255,.1),transparent)}
+.ct-camera-eyebrow{display:block;color:#b7c9df;font-size:.8em;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.ct-camera-card h2{margin:2px 0 0;color:#fff;font-size:clamp(1.5rem,3vw,2.25rem)}
+.ct-camera-card button{min-width:126px;min-height:52px;border:0;border-radius:12px;background:#eef5ff;color:#102030;font:inherit;font-weight:700;cursor:pointer}
+.ct-camera-picture{position:relative;display:grid;place-items:center;min-height:36vh;background:#05090e}
+.ct-camera-picture img{display:block;max-width:100%;max-height:calc(91vh - 106px);object-fit:contain}
+.ct-camera-unavailable{position:absolute;inset:auto;max-width:80%;padding:15px 20px;border-radius:12px;background:rgba(14,23,34,.88);color:#fff;font-size:1.15rem}
+@media (max-width:600px){#ct-camera{padding:14px}.ct-camera-card header{padding:15px}.ct-camera-card button{min-width:106px;min-height:48px}.ct-camera-picture{min-height:28vh}}

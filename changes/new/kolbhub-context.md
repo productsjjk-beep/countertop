@@ -1,0 +1,1 @@
+- **Dashboard modes.** Switch pages by time, favorite-team games or a Home Assistant state, and pause automatic switching from the display.

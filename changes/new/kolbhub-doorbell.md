@@ -1,0 +1,1 @@
+- **Doorbell camera.** Show a Home Assistant camera over the dashboard, then return to the page or cooking step you had open.

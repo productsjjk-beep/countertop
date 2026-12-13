@@ -1,0 +1,5 @@
+#dashboard-modes{position:fixed;right:2.5vmin;top:2vmin;z-index:41;color:var(--fg,#f4f7fb);max-width:min(75vw,25rem)}
+#dashboard-modes button,#dashboard-modes select{display:block;font:inherit;min-height:44px;border:0;border-radius:.7rem;background:var(--inset,#25384a);color:inherit;padding:.45rem .8rem;cursor:pointer}
+.dashboard-mode-menu{display:grid;gap:.4rem;padding:.7rem;margin:.4rem 0;border-radius:.8rem;background:var(--panel,#1a2b3e);box-shadow:0 .4rem 1.6rem #0007}
+.dashboard-mode-menu[hidden]{display:none}
+.dashboard-mode-menu select{width:100%;margin:.25rem 0}

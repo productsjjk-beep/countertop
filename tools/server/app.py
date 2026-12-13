@@ -13,8 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 from urllib.request import Request, urlopen
-from server import bench, mytiles, sandbox, screenwatch, snapshot, tiledata, tilefetch, tilekeys, wallpaper
+from server import access, bench, context, doorbell, mytiles, sandbox, screenwatch, snapshot, tiledata, tilefetch, tilekeys, wallpaper
 from server.core import VERSION
+from server.feeds import kolbhub
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -72,6 +73,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split("?")[0]
+        if p == "/healthz":
+            return self._json({"ok": True})
+        gate = getattr(self.server, "access", None)
+        role = gate.check(self, p, parse_qs(urlparse(self.path).query, keep_blank_values=True)) if gate else access.ADMIN
+        if role is None:
+            return
         if p in ("/", "/index.html"):
             self._send(302, extra={"Location": "/dash"})
         elif p == "/events":
@@ -98,7 +105,10 @@ class Handler(BaseHTTPRequestHandler):
                 main = next(p for p in defaults["pages"]["settings"]["items"] if p["id"] == "main")
                 cfg["everyday"] = {"page": main, "tiles": defaults["tiles"]["settings"]["items"]}
             cfg["schema"] = SCHEMA
-            cfg["sources"] = sources_public()
+            cfg["sources"] = sources_public(display=role == access.DISPLAY)
+            cfg["sources"]["calendars"].extend(kolbhub.calendar_sources(cfg["sources"].get("recipes", [])))
+            if role == access.DISPLAY:
+                cfg["displayOnly"] = True
             cfg["sandbox"] = sandbox.sandbox_view(parse_qs(urlparse(self.path).query).get("draft", [""])[0])
             # Your own tiles still on the dashboard, and why each wasn't converted (server/mytiles.py)
             cfg["legacy"] = mytiles.legacy_view(((cfg["modules"].get("tiles") or {}).get("settings") or {}).get("items"))
@@ -126,6 +136,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, page("control"), "text/html; charset=utf-8")
         elif p == "/team":
             self._json(team_matches(parse_qs(urlparse(self.path).query).get("id", [""])[0]))
+        elif p == "/team/directory":
+            q = parse_qs(urlparse(self.path).query)
+            league, search = q.get("league", [""])[0], q.get("q", [""])[0][:100]
+            valid = {row[0] for row in SOURCE_KINDS["teams"]["fields"]["league"]["choices"]}
+            self._json({"teams": team_directory(league, search)} if league in valid else {"teams": []})
         elif p == "/photos":
             self._json(album_photos(parse_qs(urlparse(self.path).query).get("id", [""])[0]))
         elif re.fullmatch(r"/photos/immich/[\w-]+/[\w-]+\.jpg", p):
@@ -160,6 +175,16 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/meals":
             q = parse_qs(urlparse(self.path).query)
             self._json(meal_ideas(q.get("meal", ["dinner"])[0], q.get("diet", ["Anything"])[0], q.get("src", [""])[0], q.get("list", [""])[0]))
+        elif p in ("/meal-plan", "/meal-recipe"):
+            q = parse_qs(urlparse(self.path).query)
+            sid = q.get("src", [""])[0]
+            try:
+                if p == "/meal-plan":
+                    self._json(kolbhub.meal_plan(sid, q.get("start", [""])[0], q.get("days", [7])[0], q.get("view", [""])[0] == "today"))
+                else:
+                    self._json(kolbhub.meal_recipe(sid, q.get("id", [""])[0], q.get("version", [""])[0]))
+            except (TypeError, ValueError):
+                self._json({"error": "Check the meal date or recipe selection."}, 400)
         elif p == "/cams":
             ids = [x for x in parse_qs(urlparse(self.path).query).get("ids", [""])[0].split(",") if x]
             self._json(live_cams(ids))
@@ -196,6 +221,14 @@ class Handler(BaseHTTPRequestHandler):
             if parse_qs(urlparse(self.path).query).get("check"):
                 update_check(force=True)
             self._json(status_view())
+        elif p == "/context/status":
+            self._json(context.decision())
+        elif p == "/camera/active":
+            self._json(doorbell.camera_active())
+        elif p == "/camera/image":
+            camera_id = parse_qs(urlparse(self.path).query).get("id", [""])[0]
+            code, image, content_type = doorbell.camera_image(camera_id)
+            self._send(code, image or b"", content_type or "text/plain", {"X-Content-Type-Options": "nosniff"})
         elif p == "/reopen":
             self._json(screenwatch.reopen_public())
         elif p == "/snapshot/want":
@@ -252,10 +285,35 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path.split("?")[0]
+        if p == "/camera/event":
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = 0
+            if not 0 < size <= 2048 or self.headers.get_content_type() != "application/json":
+                return self._json({"error": "Expected a small JSON event"}, 400)
+            code, result = doorbell.camera_event(self.headers, self._read_json())
+            return self._json(result, code)
+        gate = getattr(self.server, "access", None)
+        if gate and gate.check(self, p, {}) is None:
+            return
         if self.headers.get("Origin") == "null":       # a sandboxed tile frame: it may not post anything here
             return self._send(403, b"forbidden")
         body = self._read_json()
-        if p == "/report":
+        if p in ("/camera/open", "/camera/dismiss"):
+            camera_id = str(body.get("id") or "") if isinstance(body, dict) else ""
+            if not camera_id:
+                return self._json({"error": "Choose a camera"}, 400)
+            if p == "/camera/open":
+                code, result = doorbell.camera_open(camera_id)
+                self._json(result, code)
+            else:
+                self._json(doorbell.camera_dismiss(camera_id))
+        elif p == "/context/report":
+            if isinstance(body, dict):
+                context.note(body)
+            self._send(204)
+        elif p == "/report":
             body["t"] = time.strftime("%H:%M:%S")
             body["client"] = self.client_address[0]
             body["kind"] = "report"
@@ -426,20 +484,22 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(urlparse(self.path).query)
         # calendars come from Setup > Sources; ?cal=id1,id2 limits to some of them (default: all)
         want = [c for c in (qs.get("cal", [""])[0] or "").split(",") if c]
-        cals = [c for c in sources_load().get("calendars", []) if c.get("url") and (not want or c.get("id") in want)]
-        if qs.get("url", [""])[0]:
+        src = sources_load()
+        cals = [c for c in src.get("calendars", []) if c.get("url") and (not want or c.get("id") in want)]
+        testing = bool(qs.get("url", [""])[0])
+        if testing:
             cals = [{"id": "test", "name": "Test", "url": qs["url"][0]}]
         for c in cals:
             u = c["url"].strip()
             c["_u"] = "https://" + u[len("webcal://"):] if u.startswith("webcal://") else u
         cals = [c for c in cals if c["_u"].startswith(("http://", "https://"))]
         urls = [c["_u"] for c in cals]
-        if not urls:
+        merged, errors = kolbhub.calendar_events(src.get("recipes", []), want) if not testing else ([], [])
+        if not urls and not merged and not errors and (testing or not kolbhub.calendar_sources(src.get("recipes", []))):
             self._json({"events": [], "error": "no calendar configured"}, 200)
             return
 
         now = time.time()
-        merged, errors = [], []
         for cal in cals:
             url = cal["_u"]
             tag = lambda evs: [dict(e, cal=cal.get("id"), color=cal.get("color") or "") for e in evs]
@@ -507,6 +567,7 @@ def main():
     ap.add_argument("--also-tls", action="store_true", help="also listen HTTPS on --tls-port sharing state")
     ap.add_argument("--tls-port", type=int, default=8443)
     a = ap.parse_args()
+    gate = access.from_environment()
     WORK.mkdir(parents=True, exist_ok=True)
     sys.stdout, sys.stderr = _Tee(sys.stdout), _Tee(sys.stderr)
     print("Countertop %s starting (Python %s, %s)" % (VERSION, platform.python_version(), platform.system()), flush=True)
@@ -523,6 +584,7 @@ def main():
     ip = lan_ip()
     scheme = "https" if a.tls else "http"
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), Handler)
+    srv.access = gate
     if a.tls:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(a.cert, a.key)
@@ -532,6 +594,7 @@ def main():
         a.also_tls = False
     if a.also_tls:
         tls_srv = ThreadingHTTPServer(("0.0.0.0", a.tls_port), Handler)
+        tls_srv.access = gate
         ctx2 = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx2.load_cert_chain(a.cert, a.key)
         tls_srv.socket = ctx2.wrap_socket(tls_srv.socket, server_side=True)
@@ -556,7 +619,7 @@ from server.feeds.meals import meal_ideas, recipes_test  # noqa: E402
 from server.feeds.photos import PHOTO_CACHES, album_image, album_photos, album_test  # noqa: E402
 from server.feeds.sales import _flipp, purchases_library, sales_view  # noqa: E402
 from server.feeds.sky import iss_now, planes_near, radar_frames, space_picture  # noqa: E402
-from server.feeds.sports import team_matches  # noqa: E402
+from server.feeds.sports import team_directory, team_matches  # noqa: E402
 from server.homeassistant import ha_entities, ha_test, ha_view  # noqa: E402
 from server import controls  # noqa: E402,F401  (adds the tile.control action)
 from server.pages import named, page, page_files  # noqa: E402

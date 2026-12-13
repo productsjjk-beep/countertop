@@ -177,7 +177,7 @@ async function loadPhotos(){
   const ttls = ids.map(id => +(STATE.albums[id] && STATE.albums[id].ttl || 0)).filter(t => t > 0 && t < 1800);
   if (ttls.length) photoTimer = setTimeout(loadPhotos, Math.max(60, Math.min(...ttls)) * 1000);
 }
-const FEEDS = [[loadWeather, 600], [loadAqi, 1800], [loadEvents, 300], [loadNotes, 30], [loadTeams, 600], [loadPhotos, 1800], [loadSales, 1800], [loadTileData, 15]];
+const FEEDS = [[loadWeather, 600], [loadAqi, 1800], [loadEvents, 60], [loadNotes, 30], [loadTeams, 60], [loadPhotos, 1800], [loadSales, 1800], [loadTileData, 15]];
 
 /* ---------- pages ---------- */
 let pageTimer = null, PAGE = 0;
@@ -224,6 +224,7 @@ function swEnd(x, y){
   if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.3 && Date.now() - lastSwipe > 400){
     if (EDIT.on || NIGHT.mode === "night") return;
     lastSwipe = Date.now(); showPage(Math.max(0, Math.min(dayCount() - 1, PAGE + (dx < 0 ? 1 : -1))));
+    dashboardContext.manual(pageList()[PAGE]);
   }
 }
 document.addEventListener("touchstart", e => { const t = e.touches[0]; if (t) swStart(t.clientX, t.clientY); }, {passive:true});
@@ -237,7 +238,7 @@ document.addEventListener("touchcancel", () => swEnd(null, null));
 document.addEventListener("pointerdown", e => { if (e.pointerType !== "touch") swStart(e.clientX, e.clientY); });
 document.addEventListener("pointermove", e => { if (e.pointerType !== "touch") swMove(e.clientX, e.clientY); });
 document.addEventListener("pointerup", e => { if (e.pointerType !== "touch") swEnd(e.clientX, e.clientY); });
-$("dots").addEventListener("click", () => { showPage((PAGE + 1) % dayCount()); });
+$("dots").addEventListener("click", () => { showPage((PAGE + 1) % dayCount()); dashboardContext.manual(pageList()[PAGE]); });
 
 /* ---------- night page: takes over between the night hours, dimmed; a touch peeks at the main page for a minute ---------- */
 const FORCE_NIGHT = /[?&]night=1/.test(location.search);
@@ -394,10 +395,10 @@ function trialBanner(t){
   const tm = setInterval(draw, 1000); draw();
 }
 /* ---------- boot (runs after /tiles.js has defined the tile types) ---------- */
-let SOURCES = {};
+let SOURCES = {}, DISPLAY_ONLY = false;
 async function boot(){
   try{ const j = await getJSON("/config" + (TRIAL_ID ? "?trial=" + encodeURIComponent(TRIAL_ID) : DRAFT_ID ? "?draft=" + DRAFT_ID : "")); CFG = j.modules; SCH = {}; SOURCES = j.sources || {}; for (const k in CFG) SCH[k] = (j.schema || {})[k] || {};
-    sbxSetup(j.sandbox); LEGACY = j.legacy || {};
+    sbxSetup(j.sandbox); LEGACY = j.legacy || {}; DISPLAY_ONLY = j.displayOnly === true;
     if (j.trial) trialBanner(j.trial); }
   catch(e){ reportErr("config", String(e)); setTimeout(boot, 15e3); return; }
   if (SOLO) demoConfig();             // ?solo=<type>: one tile of that type with made-up data (examples in the tile list)
@@ -405,7 +406,7 @@ async function boot(){
   tilesSetup();
   Object.assign(FXCFG, {any: ON("effects") && !SOLO, front: S("effects").front !== false, sky:true});
   lookSetup();
-  $("gear").hidden = !S("general").gear;
+  $("gear").hidden = DISPLAY_ONLY || !S("general").gear;
   layout();
   render();
   sbxBoot();
@@ -425,5 +426,7 @@ async function boot(){
   if (/[?&]edit=1/.test(location.search) && !PREVIEW) setTimeout(() => editEnter(null), 900);
   if (back || /[?&]edit=1/.test(location.search)) history.replaceState(null, "", location.pathname);
   window.dashReady = true;
+  window.CountertopCamera.start();
+  dashboardContext.start();
   if (PREVIEW) try{ window.parent.dashPreviewReady && window.parent.dashPreviewReady(window, pvGen); }catch(e){}
 }

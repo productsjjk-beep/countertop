@@ -7,6 +7,7 @@ from datetime import datetime
 from fractions import Fraction
 from urllib.parse import quote, urlencode
 from server.sources import MEALDB_SRC, SPOON_SRC
+from server.feeds import kolbhub
 
 
 # ---------- Meal ideas: breakfast, lunch, dinner and dessert ideas from a recipe service ----------
@@ -41,7 +42,7 @@ STAPLES = {"water", "salt", "pepper", "black pepper", "salt and pepper", "sea sa
 
 def recipe_source(sid=""):
     """The recipe service a tile asked for: a Setup source by id, else the first one, else TheMealDB's free key."""
-    L = [x for x in sources_load().get("recipes") or [] if x.get("service") in (MEALDB, SPOON, None, "")]
+    L = [x for x in sources_load().get("recipes") or [] if x.get("service") in (MEALDB, SPOON, kolbhub.SERVICE, None, "")]
     src = next((x for x in L if x.get("id") == sid), None) or (L[0] if L else None)
     if not src:
         return {"id": "", "name": MEALDB, "service": MEALDB, "key": ""}
@@ -53,7 +54,7 @@ def _diet_ok(diet, ings):
     return not pat or not any(re.search(pat, (n or "").lower()) for _, n in ings)
 
 
-def _mealdb_parse(m):
+def _mealdb_parse(m, service=MEALDB):
     ings = []
     for n in range(1, 21):
         ing, mea = (m.get("strIngredient%d" % n) or "").strip(), (m.get("strMeasure%d" % n) or "").strip()
@@ -62,9 +63,9 @@ def _mealdb_parse(m):
     steps = [x.strip() for x in re.split(r"\r?\n+", m.get("strInstructions") or "") if x.strip()]
     steps = [re.sub(r"(?i)^(step\s*)?\d+[.):]\s*", "", x) for x in steps if not re.fullmatch(r"(?i)(step\s*)?\d+[.):]?", x)]
     thumb = m.get("strMealThumb") or ""
-    return {"id": str(m.get("idMeal") or ""), "title": (m.get("strMeal") or "").strip(), "thumb": thumb + "/medium" if thumb else "", "big": thumb,
+    return {"id": str(m.get("idMeal") or ""), "title": (m.get("strMeal") or "").strip(), "thumb": thumb + "/medium" if thumb and service == MEALDB else thumb, "big": thumb,
             "cat": m.get("strCategory") or "", "area": m.get("strArea") or "", "ingredients": ings, "steps": [x for x in steps if x],
-            "link": m.get("strSource") or "", "credit": "TheMealDB"}
+            "link": (m.get("strSource") or "") if service == MEALDB else "", "credit": service}
 
 
 def _mealdb_ideas(src, meal, diet, want=4):
@@ -86,17 +87,42 @@ def _mealdb_ideas(src, meal, diet, want=4):
     rnd.shuffle(pool)
     out = []
     for mid in pool[:want * 4]:
-        r = MEAL_LOOKUPS.get(mid)
+        ck = (MEALDB, src.get("id") or "", key, mid)
+        r = MEAL_LOOKUPS.get(ck)
         if r is None:
             got = (_get_json(base + "lookup.php?i=" + quote(mid), timeout=10).get("meals") or [None])[0]
             if not got:
                 continue
-            r = MEAL_LOOKUPS[mid] = _mealdb_parse(got)
+            r = MEAL_LOOKUPS[ck] = _mealdb_parse(got)
         if r["title"] and _diet_ok(diet, r["ingredients"]):
             out.append(dict(r))
         if len(out) >= want:
             break
     return out
+
+
+def _kolbhub_ideas(src, meal, diet, want=4):
+    categories = [c.get("strCategory") for c in kolbhub.compatibility(src, "categories") if c.get("strCategory")]
+    preferred = {c.casefold() for c in MEALDB_CATS[meal]}
+    chosen = [c for c in categories if c.casefold() in preferred]
+    if not chosen and meal == "dinner":
+        chosen = categories
+    rnd = random.Random(datetime.now().date().isoformat() + meal + diet)
+    rnd.shuffle(chosen)
+    pool = set()
+    for category in chosen[:4]:
+        pool.update(str(row["idMeal"]) for row in kolbhub.compatibility(src, "filter", {"c": category}) if row.get("idMeal"))
+    ids = sorted(pool)
+    rnd.shuffle(ids)
+    out = []
+    for mid in ids[:want * 2]:
+        for row in kolbhub.compatibility(src, "lookup", {"i": mid}):
+            recipe = _mealdb_parse(row, service=kolbhub.SERVICE)
+            if recipe["title"] and _diet_ok(diet, recipe["ingredients"]):
+                out.append(recipe)
+        if len(out) >= want:
+            break
+    return out[:want]
 
 
 def _spoon_ideas(src, meal, diet, want=4):
@@ -131,6 +157,8 @@ def _amt(a):
 
 
 def _recipe_error(e, src):
+    if src["service"] == kolbhub.SERVICE:
+        return "Couldn't read recipes from KolbHub Meals. Check the source in Setup."
     key = (src.get("key") or "").strip()
     code = getattr(e, "code", None)
     if src["service"] == SPOON and code == 402:
@@ -175,19 +203,21 @@ def meal_ideas(meal="dinner", diet="Anything", sid="", list_id=""):
     day = datetime.now().strftime("%Y-%m-%d")
     ck = (src.get("id") or "", src["service"], meal, diet)
     # TheMealDB: the same ideas all day. Spoonacular: at most an hour, as its terms ask.
-    ttl = 3600 if src["service"] == SPOON else 6 * 3600
+    service = src["service"]
+    ttl = kolbhub.interval(src) if service == kolbhub.SERVICE else 3600 if service == SPOON else 6 * 3600
     with MEAL_LOCK:
         c = MEAL_CACHE.get(ck)
-        fresh = c and time.time() - c["at"] < (ttl if c["ideas"] else 600) and (src["service"] == SPOON or c["day"] == day)
+        fresh = c and time.time() - c["at"] < (ttl if c["ideas"] or service == kolbhub.SERVICE else 600) and (service == SPOON or c["day"] == day)
         if not fresh:
             err, ideas = None, []
             try:
-                ideas = (_spoon_ideas if src["service"] == SPOON else _mealdb_ideas)(src, meal, diet)
+                provider = {SPOON: _spoon_ideas, MEALDB: _mealdb_ideas, kolbhub.SERVICE: _kolbhub_ideas}[service]
+                ideas = provider(src, meal, diet)
                 if not ideas:
                     err = "No %s ideas matched. Try another diet setting." % meal
             except Exception as e:
                 err = _recipe_error(e, src)
-            if not ideas and c and c["ideas"] and src["service"] != SPOON:
+            if not ideas and c and c["ideas"] and service == MEALDB:
                 ideas = c["ideas"]                     # keep yesterday's ideas rather than an empty tile
             c = MEAL_CACHE[ck] = {"at": time.time(), "day": day, "ideas": ideas, "error": err}
             MEAL_STATUS[src.get("id") or ""] = {"name": src.get("name") or src["service"], "service": src["service"], "at": time.time(),
@@ -210,7 +240,12 @@ def meal_ideas(meal="dinner", diet="Anything", sid="", list_id=""):
 def recipes_test(item):
     """Setup's Test button for a recipe source: one small request with the key as typed (or the saved one)."""
     saved = next((x for x in sources_load().get("recipes") or [] if x.get("id") == item.get("id")), {}) if item.get("id") else {}
-    src = {"service": item.get("service") or saved.get("service") or MEALDB, "key": (item.get("key") or saved.get("key") or "").strip()}
+    service = item.get("service") or saved.get("service") or MEALDB
+    if service != (saved.get("service") or MEALDB):
+        saved = {}
+    src = {"service": service, "key": (item.get("key") or saved.get("key") or "").strip()}
+    if src["service"] == kolbhub.SERVICE:
+        return kolbhub.connection_test(dict(src, baseUrl=item.get("baseUrl") or saved.get("baseUrl")))
     if src["service"] == SPOON and not src["key"]:
         return {"ok": False, "error": "Paste your Spoonacular API key first."}
     try:

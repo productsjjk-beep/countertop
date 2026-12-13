@@ -51,8 +51,19 @@ function statusScreen(){
   if ((S.homeassistant || []).length) h += sec("Home Assistant", S.homeassistant.map(c => row({t:c.name, sub: c.ok === false ? c.error : "",
     v: c.ok === false ? "Not answering" : c.ago == null ? "Not used yet" : agoText(c.ago) + (c.count != null ? " · " + c.count + " entities" : "")})).join(""),
     "Countertop reads Home Assistant only while a Home or Sensor tile is showing.");
-  if ((S.recipes || []).length) h += sec("Meal ideas", S.recipes.map(c => row({t:c.name, sub: c.ok === false ? c.error : c.service,
-    v: c.ok === false ? "Not loading" : agoText(c.ago)})).join(""), "Countertop asks for new ideas only while a Meal ideas tile is showing.");
+  if ((S.recipes || []).length) h += sec("Recipes and meal plans", S.recipes.map(c => row({t:c.name, sub: c.ok === false ? c.error : c.service,
+    v: c.ok === false ? (c.ago == null ? "Not loading" : "Last sync " + agoText(c.ago)) : agoText(c.ago)})).join(""));
+  if ((S.cameras || []).length) h += sec("Home Assistant cameras", S.cameras.map(c => row({t:c.name,
+    v:c.ok === false ? "Snapshot unavailable" : c.active ? "Showing now" : c.ago == null ? "Waiting for first view" : "Last view " + agoText(c.ago)})).join(""));
+  if ((S.sports || []).length) h += sec("Sports", S.sports.map(s => row({t:s.name, sub:s.provider,
+    v:s.stale ? "Provider unavailable" : s.ago == null ? "Waiting for first update" : agoText(s.ago)})).join(""));
+  if (S.context){
+    const C = S.context, last = (C.history || [])[0];
+    h += sec("Dashboard modes", row({t:"Current display", v:last ? last.page + " · " + last.mode : "Waiting for display"}) +
+      row({t:"Active rule", v:C.effective ? C.effective.name : "None"}) + row({t:"Scheduled mode", v:C.scheduled ? C.scheduled.name : "None"}) +
+      (C.nextAt ? row({t:"Next scheduled start", v:new Date(C.nextAt).toLocaleString()}) : "") +
+      (C.history || []).slice(0, 6).map(item => row({t:item.page, sub:item.mode, v:new Date(item.at).toLocaleTimeString()})).join(""));
+  }
   const L = S.list;
   if (L && L.name){ const SRCN = {dashboard:"This dashboard", reminders:"Apple Reminders", pushed:"Sent from another app", url:"A web address"};
     h += sec("List", row({t:L.name, sub:(SRCN[L.source] || L.source) + (L.error ? " · " + L.error : ""), v:L.count + (L.count === 1 ? " item" : " items")})); }
@@ -75,7 +86,7 @@ function statusScreen(){
       row({t:"Endless loop", sub: lp ? "Longest silence from the page: " + lp.longestSilence + " s" : "", v: !lp ? "Not run" : lp.heartbeatsStopped ? (lp.stillSilent ? "Page stopped" : "Page froze, then recovered") : "Page kept running"}),
       "Measurements from the test page at /bench on the screen. Nothing else is saved.");
   }
-  h += sec("Server", row({t:"Version", v:"v" + S.version}) + row({t:"Running on", v:S.server.where}) + row({t:"Running for", v:agoText(S.server.startedAgo).replace(" ago", "").replace("Just now", "A minute")}) +
+  h += sec("Server", row({t:"Version", v:S.release || "v" + S.version}) + (S.release ? row({t:"Upstream baseline", v:"v" + S.version}) : "") + row({t:"Running on", v:S.server.where}) + row({t:"Running for", v:agoText(S.server.startedAgo).replace(" ago", "").replace("Just now", "A minute")}) +
     row({t:"Time zone", v:S.server.tz}));
   const lt = S.latest || {};
   h += sec("Updates", row({t:"Check GitHub for new versions", post: sw(mods.general.settings.updates !== false, 'data-m="general" data-k="updates" data-t="bool"')}) +

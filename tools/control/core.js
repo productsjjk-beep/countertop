@@ -98,7 +98,7 @@ function pvButtons(){
 }
 let everyday, schema = {}, mods = {}, SRC = {}, KINDS = {}, saveTimer = null, stack = ["root"];
 let SBXC = {tiles:{}};          // community tiles installed on the server (/config → sandbox), for the Library
-const KIND_ORDER = ["calendars", "lists", "teams", "albums", "cams", "homeassistant", "recipes"];
+const KIND_ORDER = ["calendars", "lists", "teams", "albums", "cams", "homeassistant", "recipes", "doorbells", "contextRules"];
 
 window.shellBusy = () => true;       // on the Echo, the shell must not reload the dashboard over Controls when a save changes the settings
 if (ECHO){
