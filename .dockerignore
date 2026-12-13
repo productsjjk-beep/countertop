@@ -2,6 +2,7 @@
 **
 !docker/
 !docker/Dockerfile
+!docker/Dockerfile.kolbhub
 !tools/
 !tools/**
 **/.env

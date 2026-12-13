@@ -1,6 +1,7 @@
 # Personal data and settings: never commit
 /work/
 /docker/data/
+/.countertop-secrets/
 .env
 .env.*
 !.env.example

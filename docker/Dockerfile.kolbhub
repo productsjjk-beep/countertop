@@ -1,0 +1,25 @@
+FROM python:3.12-slim@sha256:eeb8088e67610b37583880c7627e3931f087cba55a35810819e34a398f624a47
+
+RUN pip install --no-cache-dir --no-deps python-dateutil==2.9.0.post0 six==1.17.0
+
+ARG COUNTERTOP_RELEASE
+LABEL org.opencontainers.image.title="KolbHub Countertop" \
+      org.opencontainers.image.version="${COUNTERTOP_RELEASE}" \
+      org.opencontainers.image.base.name="python:3.12-slim"
+
+WORKDIR /app
+COPY tools/ /app/tools/
+RUN install -d -m 0750 -o 1000 -g 1000 /app/work
+
+ENV TZ=America/Phoenix \
+    COUNTERTOP_RELEASE=${COUNTERTOP_RELEASE} \
+    COUNTERTOP_DOCKER=1 \
+    COUNTERTOP_REQUIRE_ACCESS=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+USER 1000:1000
+EXPOSE 8090
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=4)"
+CMD ["python", "tools/countertop.py", "--port", "8090"]

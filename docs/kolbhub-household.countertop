@@ -1,0 +1,32 @@
+{
+  "countertop": "layout",
+  "format": 1,
+  "name": "Household dashboard",
+  "description": "Calendar, meals, favorite teams and the front door in four editable pages.",
+  "look": {"mode": "Dark", "accent": "#96c9c4"},
+  "pages": [
+    {"name": "Household", "boxes": [
+      {"x":0,"y":0,"w":32,"h":25,"tiles":[{"type":"month","settings":{}}]},
+      {"x":32,"y":0,"w":16,"h":7,"tiles":[{"type":"clock","settings":{}}]},
+      {"x":32,"y":7,"w":16,"h":9,"tiles":[{"type":"weather","settings":{}}]},
+      {"x":32,"y":16,"w":16,"h":16,"tiles":[{"type":"kolbhub-dinner","settings":{}}]},
+      {"x":0,"y":25,"w":32,"h":7,"tiles":[{"type":"agenda","settings":{}}]}
+    ]},
+    {"name": "Meals", "boxes": [
+      {"x":0,"y":0,"w":24,"h":19,"tiles":[{"type":"kolbhub-dinner","settings":{}}]},
+      {"x":24,"y":0,"w":24,"h":23,"tiles":[{"type":"kolbhub-week","settings":{}}]},
+      {"x":0,"y":19,"w":24,"h":13,"tiles":[{"type":"kolbhub-ingredients","settings":{}}]},
+      {"x":24,"y":23,"w":24,"h":9,"tiles":[{"type":"kolbhub-next","settings":{}}]}
+    ]},
+    {"name": "Sports", "boxes": [
+      {"x":0,"y":0,"w":24,"h":15,"tiles":[{"type":"team","settings":{"always":true}}]},
+      {"x":24,"y":0,"w":24,"h":32,"tiles":[{"type":"sports-upcoming","settings":{}}]},
+      {"x":0,"y":15,"w":24,"h":17,"tiles":[{"type":"sports-scoreboard","settings":{}}]}
+    ]},
+    {"name": "Home", "boxes": [
+      {"x":0,"y":0,"w":22,"h":12,"tiles":[{"type":"doorbell","settings":{}}]},
+      {"x":22,"y":0,"w":26,"h":17,"tiles":[{"type":"ha","settings":{}}]},
+      {"x":22,"y":17,"w":26,"h":15,"tiles":[{"type":"hasensor","settings":{}}]}
+    ]}
+  ]
+}

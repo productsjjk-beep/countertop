@@ -1,0 +1,11 @@
+# Add this file when the Meals app is attached to the same private network.
+services:
+  dashboard:
+    networks:
+      - default
+      - meals-private
+
+networks:
+  meals-private:
+    name: ${COUNTERTOP_MEALS_NETWORK:-kolbhub-countertop-meals}
+    external: true

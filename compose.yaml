@@ -1,0 +1,46 @@
+name: kolbhub-countertop
+
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.kolbhub
+      args:
+        COUNTERTOP_RELEASE: ${COUNTERTOP_RELEASE:-0.8.3-kolbhub.2}
+    image: kolbhub-countertop:${COUNTERTOP_RELEASE:-0.8.3-kolbhub.2}
+    container_name: kolbhub-countertop
+    restart: unless-stopped
+    user: "${COUNTERTOP_UID:-1000}:${COUNTERTOP_GID:-1000}"
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      COUNTERTOP_ADMIN_CODE_FILE: /run/countertop/admin-code
+      COUNTERTOP_DISPLAY_CODE_FILE: /run/countertop/display-code
+      COUNTERTOP_CAMERA_EVENT_TOKEN_FILE: /run/countertop/camera-event-token
+      COUNTERTOP_SECURE_COOKIES: ${COUNTERTOP_SECURE_COOKIES:-0}
+      COUNTERTOP_TRUSTED_MEALS_ORIGINS: ${COUNTERTOP_TRUSTED_MEALS_ORIGINS:-}
+    ports:
+      - "${COUNTERTOP_BIND:-127.0.0.1}:${COUNTERTOP_PORT:-8090}:8090"
+    volumes:
+      - type: bind
+        source: ${COUNTERTOP_DATA_DIR:-./work}
+        target: /app/work
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${COUNTERTOP_CODES_DIR:-./.countertop-secrets}
+        target: /run/countertop
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

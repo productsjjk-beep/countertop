@@ -1,5 +1,7 @@
 <h1 align="center">Countertop</h1>
 
+**KolbHub Countertop** adds approved meal plans, touchscreen cooking, more ESPN leagues, dashboard modes, and Home Assistant doorbell snapshots. See the [KolbHub release and deployment guide](docs/kolbhub-countertop.md).
+
 <p align="center"><strong>Make your home screen your own.</strong></p>
 
 <p align="center">
