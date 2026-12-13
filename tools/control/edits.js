@@ -16,7 +16,7 @@ function startGripDrag(g, y0){
       dragged = performance.now();
       if (to !== from){
         const L = gpAll(), ids = rows.map(r => r.dataset.pid), [m] = ids.splice(from, 1); ids.splice(to, 0, m);
-        const inList = new Set(cpList()), order = ids.map(id => L.find(p => p.id === id)); let k = 0;
+        const order = ids.map(id => L.find(p => p.id === id)), inList = new Set(order); let k = 0;
         mods.pages.settings.items = L.map(p => inList.has(p) ? order[k++] : p);
         save();
       }
@@ -25,7 +25,7 @@ function startGripDrag(g, y0){
   };
 }
 function movePage(id, dir){
-  const L = gpAll(), cp = cpList(), from = cp.findIndex(p => p.id === id), to = from + dir;
+  const L = gpAll(), cp = (cpById(id) || {}).profile === "ipad" ? ipadPageList() : cpList(), from = cp.findIndex(p => p.id === id), to = from + dir;
   if (from < 0 || to < 0 || to >= cp.length) return;
   const order = cp.slice(); [order[from], order[to]] = [order[to], order[from]];
   const inList = new Set(cp); let k = 0;
@@ -102,7 +102,7 @@ function ctxFor(spec){
     {label:mods.night && mods.night.on ? "Turn off night page" : "Turn on night page", fn:() => { mods.night.on = !mods.night.on; save(); show(); }},
   ];
   if (spec.startsWith("page:")){
-    const id = spec.slice(5), p = cpById(id), cp = cpList(), idx = cp.indexOf(p);
+    const id = spec.slice(5), p = cpById(id), cp = p && p.profile === "ipad" ? ipadPageList() : cpList(), idx = cp.indexOf(p);
     if (!p) return [];
     return [
       !ECHO && p.on !== false && {label:"Edit on screen", fn:() => act("edit", id)},
@@ -405,6 +405,8 @@ document.addEventListener("change", e => {
   }
   if (d.pg){ const p = cpById(d.pg); if (!p) return;
     if (d.k === "name"){ p.name = t.value.trim() || p.name; t.value = p.name; $("title").textContent = p.name; }
+    else if (d.k === "navLabel"){ p.navLabel = t.value.trim().slice(0, 24); }
+    else if (["profile", "navIcon", "homeView"].includes(d.k)){ p[d.k] = t.value; }
     else { const v = parseInt(t.value, 10); p.back = isFinite(v) ? Math.max(0, Math.min(3600, v)) : 0; t.value = p.back; }
     save(); return; }
   if (!d.m) return;

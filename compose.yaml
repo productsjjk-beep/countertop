@@ -6,8 +6,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile.kolbhub
       args:
-        COUNTERTOP_RELEASE: ${COUNTERTOP_RELEASE:-0.8.3-kolbhub.3}
-    image: kolbhub-countertop:${COUNTERTOP_RELEASE:-0.8.3-kolbhub.3}
+        COUNTERTOP_RELEASE: ${COUNTERTOP_RELEASE:-0.8.3-kolbhub.4}
+    image: kolbhub-countertop:${COUNTERTOP_RELEASE:-0.8.3-kolbhub.4}
     container_name: kolbhub-countertop
     restart: unless-stopped
     user: "${COUNTERTOP_UID:-1000}:${COUNTERTOP_GID:-1000}"
@@ -19,6 +19,7 @@ services:
       COUNTERTOP_CAMERA_EVENT_TOKEN_FILE: /run/countertop/camera-event-token
       COUNTERTOP_SECURE_COOKIES: ${COUNTERTOP_SECURE_COOKIES:-0}
       COUNTERTOP_TRUSTED_MEALS_ORIGINS: ${COUNTERTOP_TRUSTED_MEALS_ORIGINS:-}
+      COUNTERTOP_TRUSTED_HA_EMBED_ORIGINS: ${COUNTERTOP_TRUSTED_HA_EMBED_ORIGINS:-}
     ports:
       - "${COUNTERTOP_BIND:-127.0.0.1}:${COUNTERTOP_PORT:-8090}:8090"
     volumes:

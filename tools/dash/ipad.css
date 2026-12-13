@@ -1,0 +1,25 @@
+.ipad-profile{--ipad-nav-height:62px;--ipad-nav-space:calc(var(--ipad-nav-height) + env(safe-area-inset-bottom,0px));--page-h:calc(var(--ipad-height,100vh) - var(--ipad-nav-space));--ipad-ink:#eef4f1;--ipad-muted:#b8cbc5;--ipad-surface:#16252b;--ipad-line:#36504f;--ipad-accent:#a9dbc9}
+.ipad-profile.ipad-compact{--ipad-nav-height:51px}
+.ipad-profile.ipad-no-nav,.ipad-profile.ipad-night{--ipad-nav-space:0px}
+.ipad-profile,.ipad-profile body{touch-action:pan-y pinch-zoom;cursor:default}
+.ipad-profile body{background:#101820}
+.ipad-profile #pages{transition:none}
+.ipad-profile.ipad-motion #pages{transition:transform .2s ease-out}
+@media(prefers-reduced-motion:reduce){.ipad-profile.ipad-motion #pages{transition:none}}
+.ipad-profile body:not(.editing) #pages>.page{padding:clamp(8px,2vmin,18px)}
+.ipad-profile body:not(.editing) #pages>.page[aria-hidden=true]{visibility:hidden;pointer-events:none}
+.ipad-profile #p1[hidden],.ipad-profile #dots,.ipad-profile #hint,.ipad-profile #sky,.ipad-profile #fx,.ipad-profile #fun2{display:none}
+.ipad-profile #gear{bottom:calc(var(--ipad-nav-space) + 8px)}
+.ipad-profile #dashboard-modes{right:10px;top:auto;bottom:calc(var(--ipad-nav-space) + 6px)}
+.ipad-profile .ipad-view{height:100%;min-width:0;min-height:0;box-sizing:border-box}
+.ipad-profile #ct-camera{backdrop-filter:none;-webkit-backdrop-filter:none}
+#ipad-nav{z-index:29;position:fixed;bottom:0;left:0;right:0;min-height:var(--ipad-nav-space);padding:3px max(12px,env(safe-area-inset-right,0px)) calc(3px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));display:flex;align-items:stretch;overflow-x:auto;background:#152329;border-top:1px solid #304541;color:var(--ipad-ink);box-sizing:border-box}
+#ipad-nav[hidden],#ipad-night-clock[hidden],.ipad-profile body.editing #ipad-nav{display:none}
+#ipad-nav button{flex:1 0 60px;min-height:44px;min-width:0;margin:0 3px;padding:3px 5px;color:var(--ipad-muted);background:none;border:1px solid transparent;border-radius:11px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+#ipad-nav button[aria-current=page]{background:#25473f;color:#e0f8ee;border-color:#396557}
+#ipad-nav button:focus-visible{outline:2px solid var(--ipad-accent);outline-offset:-2px}
+#ipad-nav .ipad-icon{font:500 22px/1 system-ui,sans-serif}
+.ipad-icons #ipad-nav button span:last-child{display:none}
+.ipad-compact #ipad-nav .ipad-icon{font-size:18px}
+#ipad-night-clock{position:fixed;inset:0;z-index:35;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.2em;background:#050707;border:0;color:hsl(165 12% var(--ipad-clock-light,20%));font:500 clamp(62px,15vmin,150px)/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+#ipad-night-clock small{font-size:.22em}

@@ -1,0 +1,1 @@
+- **Classic iPad display.** Open Countertop as a Home Screen app with full-page calendars, recipe access, and a dim clock overnight.

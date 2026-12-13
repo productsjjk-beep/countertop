@@ -46,6 +46,14 @@ function statusScreen(){
   h += sec("Screen", row({t:"Last check-in", v:agoText(sc.seenAgo)}) + row({t:"Weather updated", v:agoText(sc.wxAgo)}) +
     (sc.fullscreen == null ? "" : row({t:"Full screen", v: sc.fullscreen ? "Yes" : "No"})),
     "The screen checks in every minute while /dash is open.");
+  if (S.ipad){
+    const i = S.ipad, age = i.lastInteraction ? agoText((Date.now() - i.lastInteraction) / 1000) : "Not yet";
+    h += sec("iPad display", row({t:"Profile", v:i.profile || "Classic iPad"}) + row({t:"Current page", v:i.page}) +
+      row({t:"Remembered calendar", v:i.home}) + row({t:"Last activity", v:age}) + row({t:"Return-home time", v:i.idleMinutes ? i.idleMinutes + " min" : "Off"}) +
+      row({t:"Viewport", v:i.width + " × " + i.height}) + row({t:"Standalone", v:i.standalone ? "Yes" : "No"}) +
+      row({t:"Secure browser context", v:i.secure ? "Yes" : "No"}) + row({t:"Screen Wake Lock API", v:i.wakeLock ? "Available" : "Unavailable"}) +
+      row({t:"Browser", sub:i.browser || ""}) + row({t:"Last check-in", v:agoText(Date.now() / 1000 - i.seenAt)}));
+  }
   if ((S.calendars || []).length) h += sec("Calendars", S.calendars.map(c => row({t:c.name, sub: c.ok === false ? c.error : "",
     v: c.ok === false ? "Not loading" : c.ago == null ? "Not loaded yet" : agoText(c.ago) + (c.count != null ? " · " + c.count + " events" : "")})).join(""));
   if ((S.homeassistant || []).length) h += sec("Home Assistant", S.homeassistant.map(c => row({t:c.name, sub: c.ok === false ? c.error : "",

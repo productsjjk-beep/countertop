@@ -154,7 +154,7 @@ function libTileItem(t){
       '<div class="lrow"><div class="t">Sizes<small>Starts at ' + sz[0] + ' × ' + sz[1] + ' on the 48 × 32 grid, and can be as small as ' + (sz[2] || sz[0]) + ' × ' + (sz[3] || sz[1]) + '</small></div></div>' +
       (labels.length ? '<div class="lrow"><div class="t">Settings<small>' + esc(labels.slice(0, 8).join(" · ")) + (labels.length > 8 ? " …" : "") + '</small></div></div>' : "") +
       '<div class="lrow"><div class="t">' + (used ? "On your dashboard" : "Not on your dashboard yet") + '<small>' + (used ? used + (used === 1 ? " tile" : " tiles") + " of this kind" : "Add it to any box in the editor") + '</small></div></div></div>' +
-    '<label class="lfield">Add it to<select data-l="addto">' + [["main", "Main"]].concat(cpList().map(p => [p.id, p.name])).map(([v, l]) =>
+    '<label class="lfield">Add it to<select data-l="addto">' + [["main", "Main"]].concat(allCustomPages().map(p => [p.id, p.name])).map(([v, l]) =>
       '<option value="' + esc(v) + '"' + (v === LIB.addTo ? " selected" : "") + '>' + esc(l) + '</option>').join("") + '</select></label>' +
     '<div class="lact"><button class="lbtn pri" data-l="addtile" data-id="' + esc(t) + '">Add ' + esc(d.title || t) + '</button></div>' +
     '<p class="lnote">It goes in an empty spot on that page' + (ECHO ? ", then the editor opens so you can move it and change its settings." : ", and the editor opens on it so you can move it, resize it and change its settings.") + '</p></div></div>';

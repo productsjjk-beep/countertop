@@ -160,6 +160,7 @@ def status_view():
                    "tz": time.strftime("%Z"), "writable": writable},
         "screen": {"seenAgo": _ago(seen), "fullscreen": beat.get("fs"), "wxAgo": int(now - feeds["wx"] / 1000) if feeds.get("wx") else None},
         "bench": bench.summary(),
+        "ipad": SCREEN.get("ipad"),
         "sandbox": sandbox.sandbox_status(),
         "calendars": [dict(c, ago=_ago(c["at"])) for c in cals],
         "homeassistant": [dict(h, ago=_ago(h["at"])) for h in homes],
@@ -188,7 +189,7 @@ _PRIVATE_TILE_TEXT = ("text", "note", "body", "dates", "extra")
 
 def _secret_fields(kind):
     """Fields never shown in full: every field Setup marks secret, plus links, folder paths and sync keys of any kind."""
-    return sorted({"url", "pushKey", "path"} | {f for f, v in (SOURCE_KINDS.get(kind) or {}).get("fields", {}).items() if v.get("secret")})
+    return sorted({"url", "embedUrl", "pushKey", "path"} | {f for f, v in (SOURCE_KINDS.get(kind) or {}).get("fields", {}).items() if v.get("secret")})
 
 
 def _secrets():

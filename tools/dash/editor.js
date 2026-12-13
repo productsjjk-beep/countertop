@@ -111,7 +111,9 @@ function undo(dir){
 function edFrame(){
   const W = innerWidth, H = innerHeight, pad = 24, P = EDIT.ori === "p", host = hostDesk();
   document.body.classList.toggle("ed-host", host);
-  const fixed = P ? [1080, 1920] : [1920, 1080], side = P === PORTQ.matches ? [W, H] : fixed;
+  const navSpace = IPAD_PROFILE && S("ipad").navigation !== false ? (S("ipad").compact ? 51 : 62) : 0;
+  const fixed = IPAD_PROFILE ? [1024, 768 - navSpace] : P ? [1080, 1920] : [1920, 1080];
+  const side = P === PORTQ.matches ? [W, H - navSpace] : fixed;
   if (host){
     document.body.classList.remove("ed-stacked");
     const [PW, PH] = side, top = 48;

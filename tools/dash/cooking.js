@@ -74,25 +74,27 @@ function cookingLine(ingredient, servings, conversions){
   return {primary:primary || "Ingredient", secondary, note};
 }
 function cookingState(){ return cookingLoad(); }
-function cookingOpen(source, dinner){
+function cookingOpen(source, dinner, start){
   if (!dinner || !dinner.recipe_id) return;
   const existing = cookingLoad();
   if (existing && existing.recipe && existing.recipe.id === dinner.recipe_id && String(existing.recipe.recipe_version_id || "") === String(dinner.recipe_version_id || "")){
+    existing.paused = false;
+    if (start) existing.view = "cook";
     cookingRender(); return;
   }
   if (existing && document.getElementById("kolbhub-cooking")){
     KOLBHUB_PENDING_RECIPE = {source:source || "", dinner};
     return cookingOverlay('<div class="khc-loading"><b>Leave this cooking session?</b><span>Your current recipe, checklist and step stay here until you choose another recipe.</span><div class="khc-actions"><button type="button" data-khc="keep">Keep cooking</button><button type="button" class="khc-primary" data-khc="switch">Open new recipe</button></div></div>');
   }
-  cookingFetch(source, dinner);
+  cookingFetch(source, dinner, start);
 }
-function cookingFetch(source, dinner){
+function cookingFetch(source, dinner, start){
   cookingShowLoading();
   const query = new URLSearchParams({src:source || "", id:dinner.recipe_id});
   if (dinner.recipe_version_id) query.set("version", dinner.recipe_version_id);
   getJSON("/meal-recipe?" + query).then(result => {
     if (!result || !result.recipe) throw new Error((result && result.error) || "Recipe unavailable");
-    KOLBHUB_COOKING = {source:source || "", recipe:cookingClone(result.recipe), step:0, checked:{}, servings:Number(dinner.servings) || Number(result.recipe.servings) || 0, view:"overview", conversions:false};
+    KOLBHUB_COOKING = {source:source || "", recipe:cookingClone(result.recipe), step:0, checked:{}, servings:Number(dinner.servings) || Number(result.recipe.servings) || 0, view:start ? "cook" : "overview", conversions:false, paused:false};
     cookingSave(); cookingRender();
   }).catch(error => cookingShowError(String(error.message || error)));
 }
@@ -115,7 +117,7 @@ function cookingRender(){
   state.step = Math.max(0, Math.min(steps.length - 1, Number(state.step) || 0));
   const title = esc(recipe.name || "Recipe"), times = [recipe.prep_minutes ? "Prep " + recipe.prep_minutes + " min" : "", recipe.cook_minutes ? "Cook " + recipe.cook_minutes + " min" : "", recipe.total_minutes ? "Total " + recipe.total_minutes + " min" : ""].filter(Boolean);
   const methods = Array.isArray(recipe.methods) ? recipe.methods.filter(Boolean).join(" · ") : String(recipe.methods || "");
-  let body = '<header class="khc-head"><div><span class="khc-kicker">' + (state.view === "cook" ? "Cooking" : "KolbHub Meals") + '</span><h1>' + title + '</h1></div><button type="button" class="khc-icon" data-khc="close" aria-label="Close cooking">×</button></header>';
+  let body = '<header class="khc-head"><div><span class="khc-kicker">' + (state.view === "cook" ? "Cooking" : "KolbHub Meals") + '</span><h1>' + title + '</h1></div><div class="khc-head-actions"><button type="button" class="khc-pause" data-khc="pause">Pause</button><button type="button" class="khc-icon" data-khc="close" aria-label="Close cooking">×</button></div></header>';
   if (state.view === "cook") body += cookingStepView(state, steps, ingredients);
   else if (state.view === "ingredients") body += cookingIngredientsView(state, ingredients, true);
   else body += cookingOverview(state, ingredients, times, methods);
@@ -126,7 +128,7 @@ function cookingOverview(state, ingredients, times, methods){
   const description = recipe.description ? '<p class="khc-description">' + esc(recipe.description) + '</p>' : "";
   const meta = [state.servings ? state.servings + " servings" : "", ...times, methods].filter(Boolean).map(x => '<span>' + esc(x) + '</span>').join("");
   return '<main class="khc-overview">' + image + '<div class="khc-summary"><div class="khc-meta">' + meta + '</div>' + description +
-    cookingServingControl(state) + '<div class="khc-actions"><button type="button" class="khc-primary" data-khc="start">Start cooking</button><button type="button" data-khc="ingredients">Ingredients</button></div></div></main>' +
+    cookingServingControl(state) + '<div class="khc-actions"><button type="button" class="khc-primary" data-khc="start">Start cooking</button><button type="button" data-khc="ingredients">Ingredients</button><button type="button" class="khc-quiet" data-khc="exit">Exit cooking</button></div></div></main>' +
     (ingredients.length ? '<section class="khc-preview"><h2>Ingredients</h2>' + cookingIngredientsRows(state, ingredients, false) + '</section>' : "");
 }
 function cookingServingControl(state){
@@ -147,13 +149,21 @@ function cookingIngredientsView(state, ingredients, checklist){
 }
 function cookingStepView(state, steps, ingredients){
   if (!steps.length) return '<main class="khc-work"><p class="khc-empty">This recipe has no cooking steps yet.</p><div class="khc-actions"><button type="button" data-khc="overview">Back to recipe</button></div></main>';
-  const step = steps[state.step], percent = Math.round((state.step + 1) / steps.length * 100), alexa = step.minutes ? '<p class="khc-alexa">Say “Alexa, set a timer for ' + step.minutes + ' minutes.”</p>' : "";
-  return '<main class="khc-step"><div class="khc-step-top"><button type="button" data-khc="ingredients">Ingredients</button><span>Step ' + (state.step + 1) + ' of ' + steps.length + '</span><button type="button" data-khc="overview">Recipe</button></div><div class="khc-progress"><i style="width:' + percent + '%"></i></div><p class="khc-instruction" aria-live="polite">' + esc(step.text) + '</p>' + alexa +
+  const step = steps[state.step], percent = Math.round((state.step + 1) / steps.length * 100), hint = cookingTimerHint(step), long = step.text.length > 260 ? " long" : "";
+  return '<main class="khc-step"><div class="khc-step-top"><button type="button" data-khc="ingredients">Ingredients</button><span>Step ' + (state.step + 1) + ' of ' + steps.length + '</span><button type="button" data-khc="overview">Recipe</button></div><div class="khc-progress"><i style="width:' + percent + '%"></i></div><p class="khc-instruction' + long + '" aria-live="polite">' + esc(step.text) + '</p>' + hint +
     '<div class="khc-step-actions"><button type="button" data-khc="previous"' + (state.step ? "" : " disabled") + '>‹ Previous</button><button type="button" class="khc-primary" data-khc="next">' + (state.step + 1 === steps.length ? "Finish cooking" : "Next ›") + '</button></div></main>';
+}
+function cookingTimerHint(step){
+  if (!step || !step.minutes) return "";
+  const ipad = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains("ipad-profile"));
+  const assistant = ipad ? "Siri or HomePod" : "Alexa";
+  return '<p class="khc-alexa">Say “' + assistant + ', set a timer for ' + step.minutes + ' minutes.”</p>';
 }
 function cookingClick(event){
   const button = event.currentTarget, action = button.dataset.khc, state = cookingLoad();
   if (action === "close") return cookingClose(true);
+  if (action === "pause") return cookingPause();
+  if (action === "exit") return cookingClose(true);
   if (action === "keep"){ KOLBHUB_PENDING_RECIPE = null; return cookingRender(); }
   if (action === "switch"){
     const next = KOLBHUB_PENDING_RECIPE; KOLBHUB_PENDING_RECIPE = null;
@@ -176,11 +186,27 @@ function cookingClose(clear){
   const overlay = document.getElementById("kolbhub-cooking"); if (overlay) overlay.remove();
   if (clear) cookingClear();
 }
+function cookingPause(){
+  const state = cookingLoad();
+  if (!state) return cookingClose(false);
+  state.paused = true;
+  cookingSave();
+  cookingClose(false);
+}
+function cookingResume(){
+  const state = cookingLoad();
+  if (!state) return;
+  state.paused = false;
+  cookingRender();
+}
 window.kolbhubCookingOpen = cookingOpen;
+window.kolbhubCookingStart = (source, dinner) => cookingOpen(source, dinner, true);
+window.kolbhubCookingResume = cookingResume;
 window.kolbhubCookingState = cookingState;
 window.countertopCookingActive = () => !!document.getElementById("kolbhub-cooking") && !!cookingLoad();
 function cookingRestore(){
-  if (!cookingLoad() || PREVIEW || SOLO || EDIT.on) return;
+  const state = cookingLoad();
+  if (!state || state.paused || PREVIEW || SOLO || EDIT.on) return;
   if (!window.dashReady) return setTimeout(cookingRestore, 200);
   cookingRender();
 }

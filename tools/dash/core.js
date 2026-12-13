@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const PREVIEW = /[?&]preview=1/.test(location.search);
 const SOLO = (location.search.match(/[?&]solo=([\w-]+)/) || [])[1] || "";       // community tile ids have dashes
 if (SOLO) document.documentElement.classList.add("solo");
+const IPAD_PROFILE = !SOLO && (location.pathname === "/ipad" || (PREVIEW && /[?&]profile=ipad(?:&|$)/.test(location.search)));
+if (IPAD_PROFILE) document.documentElement.classList.add("ipad-profile");
 const DRAFT_ID = (location.search.match(/[?&]draft=(draft-[0-9a-f]{12})\b/) || [])[1] || "";      // Tile Studio's preview of a tile being written
 const REAL = SOLO && /[?&]real=1/.test(location.search);       // a preview with this Countertop's own data, not made-up data
 const STILL = /[?&]still=1/.test(location.search);        // example thumbnails in Controls: draw once, then stop

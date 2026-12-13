@@ -1,0 +1,32 @@
+# Use Countertop on a classic iPad
+
+## Add it to the Home Screen
+
+1. On the household network, open the Countertop address followed by `/ipad` in Safari. Use the six-digit display PIN on the number pad.
+2. Tap **Share → Add to Home Screen**. Open **KolbHub Countertop** from the new icon. Sign in there if iPadOS asks again.
+3. Turn the iPad sideways. Open Control Center while it is in landscape and enable Rotation Lock. If the display goes to sleep, check **Settings → Display & Brightness → Auto-Lock**, and choose **Never** if that option is available.
+4. To keep the display on Countertop, open **Settings → Accessibility → Guided Access**. Set a passcode, review **Display Auto-Lock**, and start Guided Access from Countertop by triple-clicking the physical Home button. Follow the on-device prompt to pause or end the session. After a reboot, open the Home Screen icon again.
+
+The standalone display is responsive and uses the available viewport. The nominal size for this 9.7-inch iPad is 1024 × 768 CSS pixels in landscape. The published LAN route uses HTTP. This release includes a manifest and Home Screen icon and uses the browser's foreground page without a service worker. Use a private HTTPS proxy if you already have one for this display. Guided Access and Auto-Lock are the supported awake controls. [Apple Home Screen instructions](https://support.apple.com/guide/ipad/ipad8f1f7a29/ipados) · [Apple Guided Access instructions](https://support.apple.com/111795) · [WebKit home-screen apps](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Keep an older powered iPad ventilated and away from cooking heat. Check its condition before mounting it. The dim clock reduces the brightness of webpage content. Adjust the iPad's display brightness separately. [Apple iPad battery and temperature guidance](https://support.apple.com/118418)
+
+## Customize from Controls
+
+- Open **iPad — Classic 9.7-inch** and choose **Preview iPad — Classic 9.7-inch**. The preview fits the page and bottom navigation inside the iPad's 4:3 viewport. Use the regular **Edit this page on screen** action to modify tiles.
+- In **Pages**, drag the page handles to reorder. Open any page to rename it, hide it, change the iPad navigation label or icon, or choose its display profile. To add a page, use the regular page Library and select **iPad** or **Both** on the new page. Assign **Monthly** or **Weekly** as its calendar home role if you are replacing a starter calendar.
+- Open **Setup → Calendars** to add family calendars. Enter source links only in the private calendar link field. Choose calendar colors there and select visible calendars in each iPad calendar tile. Set **Location** for optional weather. Month opens day details. Week offers an agenda or day columns. Approved dinners on either view open the corresponding saved recipe version.
+- In **iPad — Classic 9.7-inch → Calendar home**, choose **Remember last**, **Always Month**, **Always Week**, or **Never return**. The default is a two-hour return to the remembered calendar. Visits to the other views preserve your calendar preference. A Home Assistant iframe is exempt by default because the app cannot observe touches inside a cross-origin frame.
+- In **iPad — Classic 9.7-inch → Dim clock**, set the overnight hours, clock light level, and tap-to-wake duration. The defaults are 10 PM to 6 AM in the deployment timezone and a five-minute wake period. If you want page-changing rules, opt in under **Calendar home** and pick a page assigned to the iPad in **Setup → Dashboard modes**. Existing theme schedules can change appearance independently.
+- In **Setup → Recipes**, keep or choose the KolbHub Meals source. Meal browsing uses its approved plans. Use **Pause cooking** to return to another page while retaining the recipe and step. Open **Meals → Resume cooking** to continue. Any timer suggestions are for Siri or HomePod.
+- In **Setup → Home Assistant**, edit the existing source and enter the exact HTTPS dashboard path in **iPad dashboard URL** once the owner has approved its origin in `COUNTERTOP_TRUSTED_HA_EMBED_ORIGINS`. The link must be free of query credentials and use a valid certificate. If the frame is denied, use **Open Home Assistant**. Verify the configured origin's `frame-ancestors` and frame headers only on the intended route and check iPad Safari sign-in before relying on embedding. Avoid proxying or loosening global authentication and frame policy. The Home tile releases the iframe when you leave its page.
+- In **Setup → Photo albums**, add an Immich source with its server and album, then select it in **Family Photos**. The API key stays in Sources. Family Photos defaults to fitting the complete picture. Configure interval, caption, clock, or fill in the tile editor. The slideshow stops when the page is hidden.
+- In **Setup → Home Assistant cameras**, choose whether the named doorbell can interrupt cooking and quiet hours. A true doorbell press on site should open a temporary snapshot and return to the same page or cooking step. The doorbell does not need a separate iPad configuration.
+
+## Operation and verification
+
+Use `/ipad` for the iPad, `/control` for administration and `/dash` for the standard dashboard. The iPad route has a persistent page bar, touch navigation, and a short PIN. It does not engage the Echo Show keep-awake or fullscreen recovery logic. Close and reopen the installed app to read an updated configuration or release. An active cooking session can be paused before an update and resumed afterward.
+
+Check **Controls → Status → iPad display** for the actual viewport, standalone status, browser and last activity. Test landscape, installation without the Safari address bar, calendar scrolling, cooking, doorbell restoration, Wi-Fi reconnect, an overnight transition and reboot recovery on the device. Desktop Chromium and WebKit tests cover representative viewports and rules. The physical iPad determines compatibility with its installed iPadOS version and Home Assistant's authentication.
+
+Use the regular [Kubuntu deployment and rollback procedure](kolbhub-countertop.md#update-back-up-and-roll-back). The settings migration adds six profile-specific pages and regular tile records. If you roll back across this migration, restore the saved pre-upgrade dashboard configuration as well as the previous image tag. Keep the private relationship between Countertop, the Meals backend, and the display access codes in the existing deployment.

@@ -20,7 +20,7 @@ ATTEMPT_WINDOW = 300
 CLIENT_ATTEMPTS = 5
 ROLE_ATTEMPTS = 24
 DISPLAY_GET = frozenset({
-    "/", "/index.html", "/dash", "/dash/content", "/dashboard", "/config", "/events", "/version",
+    "/", "/index.html", "/dash", "/dash/content", "/dashboard", "/ipad", "/config", "/events", "/version",
     "/team", "/photos", "/tiles.js", "/radar", "/space", "/iss", "/planes", "/tile-fetch", "/meals",
     "/cams", "/sales", "/reopen", "/snapshot/want", "/ha/states", "/tile-data", "/lists", "/notes",
     "/list", "/keep.js", "/media.mp3", "/favicon.ico", "/meal-plan", "/meal-recipe",
@@ -116,8 +116,12 @@ class Access:
             return path in DISPLAY_GET or path.startswith(DISPLAY_GET_PREFIX)
         return path in DISPLAY_POST or path.startswith(DISPLAY_POST_PREFIX)
 
-    def _login_page(self, handler, role, error="", status=200):
+    def _login_page(self, handler, role, error="", status=200, ipad=False):
         title = "Countertop Controls" if role == ADMIN else "Connect this display"
+        action = "ipad" if ipad else role
+        metadata = ('<link rel="manifest" href="/ipad.webmanifest"><link rel="apple-touch-icon" href="/ipad-icon.png">'
+                    '<meta name="apple-mobile-web-app-capable" content="yes">'
+                    '<meta name="apple-mobile-web-app-title" content="KolbHub Countertop">') if ipad else ""
         digits = self.pins.get(role)
         if digits:
             field = f'<input id="code" name="code" type="password" inputmode="numeric" pattern="[0-9]{{{digits}}}" maxlength="{digits}" aria-describedby="pin-help" required>'
@@ -135,7 +139,7 @@ class Access:
                      'autocapitalize="none" maxlength="256" required autofocus>')
             help_text = pad = script = ""
         html = (f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
-                f'content="width=device-width,initial-scale=1"><title>{title}</title><style>'
+                f'content="width=device-width,initial-scale=1,viewport-fit=cover">{metadata}<title>{title}</title><style>'
                 'body{font:1.1rem system-ui,sans-serif;background:#14232c;color:#f4f7f8;margin:0;padding:24px}'
                 'main{max-width:28rem;margin:5vh auto}input,button{box-sizing:border-box;font:inherit;'
                 'display:block;width:100%;padding:.8rem;margin:.5rem 0 1rem;border-radius:.4rem}'
@@ -143,7 +147,7 @@ class Access:
                 '.keypad button{margin:0;padding:.5rem;min-height:3rem;cursor:pointer}'
                 '#code{letter-spacing:.35em;font-size:1.4rem}'
                 'label{display:block}a{color:#abe0ee}</style><main>'
-                f'<h1>{title}</h1>{help_text}<p role="status">{error}</p><form method="post" action="/access/{role}">'
+                f'<h1>{title}</h1>{help_text}<p role="status">{error}</p><form method="post" action="/access/{action}">'
                 f'<label>Access code{field}</label>{pad}<button>Continue</button></form>'
                 f'<a href="/access/display">Display</a> · <a href="/access/admin">Controls</a></main>{script}</html>')
         handler._send(status, html.encode(), "text/html; charset=utf-8", {"X-Frame-Options": "DENY"})
@@ -170,7 +174,7 @@ class Access:
             self.role_attempts[role] = (role_until, role_count + 1)
             return 401
 
-    def login(self, handler, role):
+    def login(self, handler, role, ipad=False):
         if not self.same_origin(handler.headers):
             return handler._send(403)
         try:
@@ -185,22 +189,23 @@ class Access:
             return handler._send(400)
         result = self._check_code(handler.client_address[0], role, form.get("code", [""])[0].encode())
         if result == 429:
-            return self._login_page(handler, role, "Too many tries. Try again in a few minutes.", 429)
+            return self._login_page(handler, role, "Too many tries. Try again in a few minutes.", 429, ipad)
         if result == 401:
-            return self._login_page(handler, role, "Check the access code and try again.", 401)
+            return self._login_page(handler, role, "Check the access code and try again.", 401, ipad)
         payload = f"{role}.{int(time.time()) + TTL[role]}"
         cookie = self._cookie(f"{payload}.{self._signature(payload, role)}", TTL[role])
-        return handler._send(303, extra={"Location": ENTRY[role], "Set-Cookie": cookie})
+        return handler._send(303, extra={"Location": "/ipad" if ipad else ENTRY[role], "Set-Cookie": cookie})
 
     def check(self, handler, path, query):
         """Return the allowed role, or complete the request with an access response."""
         method = handler.command
-        if path in ("/access/admin", "/access/display"):
-            role = path.rsplit("/", 1)[1]
+        if path in ("/access/admin", "/access/display", "/access/ipad"):
+            ipad = path == "/access/ipad"
+            role = ADMIN if path == "/access/admin" else DISPLAY
             if method == "POST":
-                self.login(handler, role)
+                self.login(handler, role, ipad=ipad)
             else:
-                self._login_page(handler, role)
+                self._login_page(handler, role, ipad=ipad)
             return None
         if method == "POST" and not self.same_origin(handler.headers):
             handler._send(403, b"Forbidden")
@@ -211,8 +216,9 @@ class Access:
         role = self.session(handler.headers.get("Cookie"))
         if role == ADMIN or (role == DISPLAY and self.can_display(method, path, query)):
             return role
-        if method == "GET" and path in ("/", "/index.html", "/dash", "/control", "/list"):
-            handler._send(303, extra={"Location": "/access/" + (ADMIN if path == "/control" else DISPLAY)})
+        if method == "GET" and path in ("/", "/index.html", "/dash", "/ipad", "/control", "/list"):
+            entry = {"/ipad": "ipad", "/control": ADMIN}.get(path, DISPLAY)
+            handler._send(303, extra={"Location": "/access/" + entry})
         else:
             handler._send(403 if role else 401, b"Access required")
         return None

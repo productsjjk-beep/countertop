@@ -1,6 +1,6 @@
 /* Select existing Countertop pages without replacing the editor or screen shell. */
 const dashboardContext = (() => {
-  const storageKey = "countertop.modeHold";
+  const storageKey = IPAD_PROFILE ? "countertop.ipad.modeHold" : "countertop.modeHold";
   let config = null, hold = null, button, menu, started = false, busy = false, lastReport = "", lastAuto = "";
   let nextPoll = 0, lastSwitch = 0;
 

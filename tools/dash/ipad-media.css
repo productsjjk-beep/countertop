@@ -1,0 +1,11 @@
+/* Isolated tablet integration styles. Include from dash/index.html after the other optional feature styles. */
+.m-ipad-home,.m-ipad-photos{display:flex;flex-direction:column;min-height:0;gap:.55rem}
+.ipad-home-stage,.ipad-photo-stage{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;border-radius:16px;background:#0b1118}
+.ipad-home-stage iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+.ipad-home-empty,.ipad-photo-empty{display:grid;place-items:center;min-height:7rem;padding:1rem;text-align:center;color:var(--dim)}
+.ipad-home-link{display:grid;place-items:center;min-height:48px;border-radius:12px;background:var(--accent);color:var(--accent-text,#102030);font-weight:700;text-decoration:none}
+.ipad-photo-image{display:block;width:100%;height:100%;object-fit:cover;background:#06090d}
+.ipad-photo-image.ipad-photo-fit{object-fit:contain}
+.ipad-photo-caption,.ipad-photo-clock{position:absolute;z-index:1;padding:.35em .6em;border-radius:9px;background:rgba(0,0,0,.58);color:#fff;text-shadow:0 1px 2px #000}
+.ipad-photo-caption{left:.8rem;right:.8rem;bottom:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ipad-photo-clock{right:.8rem;top:.8rem;font-size:1.15em;font-variant-numeric:tabular-nums}

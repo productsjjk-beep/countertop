@@ -182,12 +182,11 @@ def _rrule_expand(rule, dtstart, cursor, window_end, limit=400):
     return res
 
 
-def parse_ics(text, horizon_days=45, past_days=35):
+def parse_ics(text, horizon_days=45, past_days=35, *, window=None):
     """Parse VEVENTs, expanding RRULE recurrences within the horizon."""
     text = _unfold(text)
     out = []
-    now = datetime.now() - timedelta(days=past_days)     # keep recent past too, for the month page
-    window_end = datetime.now() + timedelta(days=horizon_days)
+    now, window_end = window or (datetime.now() - timedelta(days=past_days), datetime.now() + timedelta(days=horizon_days))
 
     blocks = re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", text, re.S)
     # (uid, local start) of every instance that has its own override block (moved or cancelled)
@@ -253,13 +252,20 @@ def parse_ics(text, horizon_days=45, past_days=35):
                            if (o.date() if all_day else o) not in excluded and (uid, o) not in overridden]
         for occ in occurrences:
             end_occ = occ + duration
-            out.append({
+            if window and (end_occ <= now or occ >= window_end):
+                continue
+            event = {
                 "summary": summary,
                 "start": occ.strftime("%Y-%m-%dT%H:%M:%S") if not all_day else occ.strftime("%Y-%m-%d"),
                 "end": end_occ.strftime("%Y-%m-%dT%H:%M:%S") if not all_day else None,
                 "allDay": all_day,
                 "location": _field(block, "LOCATION"),
-            })
+            }
+            if window:
+                if all_day:
+                    event["end"] = max(end_occ.date(), occ.date() + timedelta(days=1)).isoformat()
+                event["description"] = (_field(block, "DESCRIPTION") or "")[:2000]
+            out.append(event)
 
     out.sort(key=lambda e: e["start"])
     return out[:600]

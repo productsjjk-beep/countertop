@@ -24,16 +24,26 @@ function layout(){
 // has(): something to show (a stack skips it otherwise); urgent(): wants the box now (if its takeover is on)
 function tileHas(id){ const m = MODULES[id]; try{ return !m.has || !!m.has(); }catch(e){ return true; } }
 function tileUrgent(id){ const m = MODULES[id]; try{ return !!(m.urgent && m.s.takeover && m.urgent()); }catch(e){ return false; } }
+function ipadRenderable(node){
+  if (!IPAD_PROFILE || EDIT.on) return true;
+  if (document.hidden || NIGHT.mode === "night") return false;
+  const page = node && node.closest(".page");
+  return !!page && (page.id === "p1" ? "main" : "c:" + page.dataset.page) === pageList()[PAGE];
+}
 function render(...ids){
   for (const id of (ids.length ? ids : Object.keys(MOUNTED))){
     const el = MOUNTED[id], m = MODULES[id]; if (!el || !m) continue;
+    if (!ipadRenderable(el)){
+      if (el._shownT){ if (m.hide) try{ m.hide(el); }catch(e){} el._shownT = 0; }
+      continue;
+    }
     const alone = !el.parentNode || !el.parentNode.classList.contains("stack");
     if (alone){ const v = tileHas(id) || (EDIT && EDIT.on); if (el.hidden !== !v){ el.hidden = !v; portraitFlow(el.closest(".cgrid")); } if (!v) continue; }
     if (el.classList.contains("stk-off") && !m.drawHidden) continue;      // not its turn: draw when it comes up
     try{
       m.render(el); tileHooks(el, m);
       if (!el._shownT){ el._shownT = Date.now(); if (m.show) m.show(el); }
-      if (el.parentNode && el.parentNode.classList.contains("slot")){ slotFit(el, m); if (m.card && !m.noFit) cardFit(el); }
+      if (el.parentNode && el.parentNode.classList.contains("slot") && !(IPAD_PROFILE && m.type.startsWith("ipad-"))){ slotFit(el, m); if (m.card && !m.noFit) cardFit(el); }
     }catch(e){ reportErr("tile " + id, e.message || String(e)); }
   }
 }
@@ -167,12 +177,12 @@ async function loadSales(){
 let photoTimer = null;
 async function loadPhotos(){
   clearTimeout(photoTimer); photoTimer = null;
-  const bg = typeof THEMEV !== "undefined" && THEMEV.bg === "Photos";
+  const bg = !IPAD_PROFILE && typeof THEMEV !== "undefined" && THEMEV.bg === "Photos";
   if (!usesFeed("photos") && !bg) return;
-  const ids = [...new Set(Object.values(MODULES).filter(m => (m.feeds || []).includes("photos")).map(m => m.s.album || "").concat(bg ? [THEMEV.album || ""] : []))];
+  const ids = [...new Set(Object.values(MODULES).filter(m => (m.feeds || []).includes("photos") && (!IPAD_PROFILE || ipadRenderable(MOUNTED[m.id]))).map(m => m.s.album || "").concat(bg ? [THEMEV.album || ""] : []))];
   await Promise.all(ids.map(async id => { try{ STATE.albums[id] = await getJSON("/photos?id=" + encodeURIComponent(id)); }catch(e){ STATE.albums[id] = {photos:[], error:String(e)}; } }));
   for (const id in MOUNTED) if (MODULES[id] && MODULES[id].type === "photos" && !MOUNTED[id]._layers){ MOUNTED[id]._shown = null; }
-  renderFeed("photos"); themePhotos();
+  renderFeed("photos"); if (!IPAD_PROFILE) themePhotos();
   // CloudKit signed URLs expire in ~15 min and local folders update often: refresh sooner when an album asks for a shorter ttl
   const ttls = ids.map(id => +(STATE.albums[id] && STATE.albums[id].ttl || 0)).filter(t => t > 0 && t < 1800);
   if (ttls.length) photoTimer = setTimeout(loadPhotos, Math.max(60, Math.min(...ttls)) * 1000);
@@ -182,13 +192,18 @@ const FEEDS = [[loadWeather, 600], [loadAqi, 1800], [loadEvents, 60], [loadNotes
 /* ---------- pages ---------- */
 let pageTimer = null, PAGE = 0;
 // every page in screen order; the night page is always last and isn't swiped to (it takes over at night)
-function pageList(){ return ["main"].concat(SOLO ? [] : cpages().filter(p => p.on !== false).map(p => "c:" + p.id), !SOLO && nightGrid() ? ["night"] : []); }
+function pageList(){
+  if (IPAD_PROFILE) return ipadDisplay.pages();
+  return ["main"].concat(SOLO ? [] : cpages().filter(p => p.on !== false && p.profile !== "ipad").map(p => "c:" + p.id), !SOLO && nightGrid() ? ["night"] : []);
+}
 const dayCount = () => pageList().filter(n => n !== "night").length;
 function buildPages(){
   const L = pageList(), n = dayCount();
+  if (IPAD_PROFILE) PAGE = Math.min(PAGE, L.length - 1);
   $("pages").style.width = "calc(var(--page-w) * " + L.length + ")";
   $("dots").innerHTML = L.slice(0, n).map((_, i) => '<i' + (i === PAGE ? ' class="on"' : "") + '></i>').join("");
   $("dots").hidden = n < 2;
+  if (IPAD_PROFILE) ipadDisplay.rebuildNav();
 }
 function pagesXform(){       // in edit mode the page shrinks into the editor canvas
   const P = $("pages"), n = pageList().length;
@@ -209,13 +224,15 @@ function showPage(n){
   document.querySelectorAll("#dots i").forEach((x, i) => x.classList.toggle("on", i === PAGE));
   clearTimeout(pageTimer);
   const back = name.startsWith("c:") ? +((cpage(name.slice(2)) || {}).back || 0) : 0;
-  if (PAGE && back && !EDIT.on) pageTimer = setTimeout(() => showPage(0), back * 1000);
+  if (!IPAD_PROFILE && PAGE && back && !EDIT.on) pageTimer = setTimeout(() => showPage(0), back * 1000);
+  if (IPAD_PROFILE) ipadDisplay.changed();
   render();
+  if (IPAD_PROFILE && !PREVIEW && !EDIT.on) FEEDS.forEach(([f]) => f());
 }
 // Silk hands touch drags to its own scrolling and cancels pointer events, so listen to
 // touch events too (and the page sets touch-action:none). Whichever ends first wins.
 let swipe = null, lastSwipe = 0;
-function swStart(x, y){ swipe = {x, y, lx:x, ly:y}; }
+function swStart(x, y){ if (!IPAD_PROFILE) swipe = {x, y, lx:x, ly:y}; }
 function swMove(x, y){ if (swipe){ swipe.lx = x; swipe.ly = y; } }
 function swEnd(x, y){
   if (!swipe) return;
@@ -257,8 +274,8 @@ function nightDrift(){
   const on = NIGHT.mode === "night" && S("night").drift !== false;
   sec.style.transform = on ? "translate(" + Math.round((Math.random() - .5) * 60) + "px," + Math.round((Math.random() - .5) * 40) + "px)" : "";
 }
-setInterval(nightDrift, 60e3);
-document.addEventListener("pointerdown", () => { if (NIGHT.mode !== "day" && !EDIT.on) NIGHT.peekUntil = Date.now() + 60e3; });
+if (!IPAD_PROFILE) setInterval(nightDrift, 60e3);
+document.addEventListener("pointerdown", () => { if (!IPAD_PROFILE && NIGHT.mode !== "day" && !EDIT.on) NIGHT.peekUntil = Date.now() + 60e3; });
 function nightTick(d){
   const night = !EDIT.on && isNight(d.getHours()), mode = !night ? "day" : Date.now() < NIGHT.peekUntil ? "peek" : "night";
   if (mode === NIGHT.mode) return;
@@ -334,14 +351,13 @@ function tick(){
   if (due.length) render(...due);
   stackTick();
   sbxTick();
-  nightTick(d);
+  if (IPAD_PROFILE) ipadDisplay.tick(d); else nightTick(d);
   if (d.getSeconds() === 0){
-    themeTick(); themePhotos();
-    applySeason(); if (FXCFG.sky) applySky();
-    fxUpdate();
-    if (NIGHT.mode === "day" && d.getMinutes() === 0 && STATE.bday.length) fxConfetti(4000);
+    themeTick();
+    if (!IPAD_PROFILE){ themePhotos(); applySeason(); if (FXCFG.sky) applySky(); fxUpdate(); }
+    if (!IPAD_PROFILE && NIGHT.mode === "day" && d.getMinutes() === 0 && STATE.bday.length) fxConfetti(4000);
   }
-  if (d.getSeconds() % 20 === 0) fxShows();
+  if (!IPAD_PROFILE && d.getSeconds() % 20 === 0) fxShows();
   if (FRAMED){ try{ window.top.contentTick(); document.body.classList.toggle("fs", !!window.top.shellState().fs); }catch(e){} }
 }
 
@@ -350,12 +366,12 @@ function tick(){
 function fullscreenOff(){ try{ return localStorage.getItem("countertop.fullscreen") === "0"; }catch(e){ return false; } }
 (function(){
   const q = new URLSearchParams(location.search).get("fullscreen");
-  if (q === null || FRAMED) return;
+  if (q === null || FRAMED || IPAD_PROFILE) return;
   try{ if (q === "0") localStorage.setItem("countertop.fullscreen", "0"); else localStorage.removeItem("countertop.fullscreen"); }catch(e){}
   const u = new URL(location.href); u.searchParams.delete("fullscreen"); history.replaceState(history.state, "", u);
 })();
 function armScreen(){
-  if (PREVIEW) return;
+  if (PREVIEW || IPAD_PROFILE) return;
   if (EDIT.on) return;          // asking for fullscreen mid-gesture cancels the touch, which breaks drags and scrolling in the editor
   if (FRAMED){ try{ window.top.shellTap(); }catch(e){} }
   else { const el = document.documentElement; if (!fullscreenOff() && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {}); }
@@ -370,7 +386,7 @@ document.addEventListener("keydown", e => {
 });
 // Controls remembers the page you were on, so Done and "Edit the screen" come back to it
 $("gear").addEventListener("click", () => { location.href = "/control?echo=1&page=" + encodeURIComponent(pageList()[PAGE] || "main"); });
-if (!FRAMED && !PREVIEW){
+if (!FRAMED && !PREVIEW && !IPAD_PROFILE){
   const ks = document.createElement("script"); ks.src = "/keep.js"; document.body.appendChild(ks);
   document.addEventListener("fullscreenchange", () => document.body.classList.toggle("fs", !!document.fullscreenElement));
 }
@@ -397,20 +413,21 @@ function trialBanner(t){
 /* ---------- boot (runs after /tiles.js has defined the tile types) ---------- */
 let SOURCES = {}, DISPLAY_ONLY = false;
 async function boot(){
-  try{ const j = await getJSON("/config" + (TRIAL_ID ? "?trial=" + encodeURIComponent(TRIAL_ID) : DRAFT_ID ? "?draft=" + DRAFT_ID : "")); CFG = j.modules; SCH = {}; SOURCES = j.sources || {}; for (const k in CFG) SCH[k] = (j.schema || {})[k] || {};
+  try{ const j = await getJSON("/config" + (TRIAL_ID ? "?trial=" + encodeURIComponent(TRIAL_ID) : DRAFT_ID ? "?draft=" + DRAFT_ID : "")); CFG = j.modules; SCH = {}; SOURCES = j.sources || {}; ipcalZone = j.timezone || ipcalZone; for (const k in CFG) SCH[k] = (j.schema || {})[k] || {};
     sbxSetup(j.sandbox); LEGACY = j.legacy || {}; DISPLAY_ONLY = j.displayOnly === true;
     if (j.trial) trialBanner(j.trial); }
   catch(e){ reportErr("config", String(e)); setTimeout(boot, 15e3); return; }
   if (SOLO) demoConfig();             // ?solo=<type>: one tile of that type with made-up data (examples in the tile list)
   await langSetup();
   tilesSetup();
-  Object.assign(FXCFG, {any: ON("effects") && !SOLO, front: S("effects").front !== false, sky:true});
+  Object.assign(FXCFG, {any: ON("effects") && !SOLO && !IPAD_PROFILE, front: S("effects").front !== false && !IPAD_PROFILE, sky:!IPAD_PROFILE});
   lookSetup();
   $("gear").hidden = DISPLAY_ONLY || !S("general").gear;
   layout();
   render();
   sbxBoot();
-  applySeason(); fxUpdate();
+  if (IPAD_PROFILE) ipadDisplay.start(ipcalZone);
+  else { applySeason(); fxUpdate(); }
   FEEDS.forEach(([f]) => f());
   tick(); setInterval(tick, 1000);
   if (STILL) setTimeout(() => {          // freeze: no more timers, animation frames or CSS animations
@@ -427,6 +444,6 @@ async function boot(){
   if (back || /[?&]edit=1/.test(location.search)) history.replaceState(null, "", location.pathname);
   window.dashReady = true;
   window.CountertopCamera.start();
-  dashboardContext.start();
+  if (!IPAD_PROFILE) dashboardContext.start();
   if (PREVIEW) try{ window.parent.dashPreviewReady && window.parent.dashPreviewReady(window, pvGen); }catch(e){}
 }

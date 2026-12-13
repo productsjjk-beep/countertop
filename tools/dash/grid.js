@@ -340,6 +340,7 @@ function stackPick(s, ids){
 }
 function stackTick(){
   document.querySelectorAll(".slot.stack").forEach(d => {
+    if (IPAD_PROFILE && !ipadRenderable(d)) return;
     const s = slotById(d.dataset.slot); if (!s) return;
     const ids = live(s).filter(id => MOUNTED[id] && MOUNTED[id].parentNode === d), cur = stackPick(s, ids);
     if (d._cur !== cur || d._cur === undefined){
@@ -368,16 +369,18 @@ function cpagesBuild(){
   if (FITOBS) FITOBS.disconnect();
   document.querySelectorAll(".cpage").forEach(s => s.remove());
   document.querySelectorAll("#p1 > .cgrid").forEach(s => s.remove());
-  const mg = mainGrid();
+  const shown = pageList();
+  $("p1").hidden = IPAD_PROFILE && !shown.includes("main");
+  const mg = $("p1").hidden ? null : mainGrid();
   if (mg) SLOT = gridEl($("p1"), mg);
   if (SOLO) return SLOT;
   for (const pg of cpages()){
-    if (pg.on === false) continue;
+    if (!shown.includes(pgKey(pg))) continue;
     const sec = document.createElement("section"); sec.className = "page cpage gpage"; sec.dataset.page = pg.id;
     Object.assign(SLOT, gridEl(sec, pg));
     $("pages").appendChild(sec);
   }
-  const ng = nightGrid();
+  const ng = IPAD_PROFILE ? null : nightGrid();
   if (ng){
     const sec = document.createElement("section"); sec.className = "page cpage gpage npage"; sec.dataset.page = "night";
     Object.assign(SLOT, gridEl(sec, ng));

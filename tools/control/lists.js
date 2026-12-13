@@ -78,7 +78,13 @@ function pageScreen(id){
   let h = '<div class="big">' + esc(p.name) + '</div>';
   h += sec("", row({t:"Show this page", post: sw(p.on !== false, 'data-act="toggle" data-id="' + id + '"')}));
   h += sec("Name", '<div class="row col"><input type="text" data-pg="' + id + '" data-k="name" value="' + esc(p.name) + '"></div>');
-  h += sec("", row({t:"Go back to the main page after", sub:"Seconds; 0 stays on this page", post:'<input type="number" min="0" max="3600" step="1" data-pg="' + id + '" data-k="back" value="' + (+p.back || 0) + '">'}));
+  const choose = (field, choices) => '<select data-pg="' + id + '" data-k="' + field + '">' + choices.map(([value, label]) =>
+    '<option value="' + value + '"' + ((p[field] || "") === value ? " selected" : "") + '>' + label + '</option>').join("") + '</select>';
+  h += sec("Display profile", row({t:"Show this page on", post:choose("profile", [["", "Standard"], ["ipad", "iPad"], ["both", "Both"]])}) +
+    row({t:"iPad navigation label", post:'<input type="text" maxlength="24" data-pg="' + id + '" data-k="navLabel" value="' + esc(p.navLabel || "") + '">'}) +
+    row({t:"iPad icon", post:choose("navIcon", [["", "Page"], ["month", "Month"], ["week", "Week"], ["meals", "Meals"], ["sports", "Sports"], ["home", "Home"], ["photos", "Photos"]])}) +
+    row({t:"iPad calendar home view", post:choose("homeView", [["", "Neither"], ["month", "Monthly"], ["week", "Weekly"]])}));
+  if (p.profile !== "ipad") h += sec("", row({t:"Go back to the main page after", sub:"Seconds; 0 stays on this page", post:'<input type="number" min="0" max="3600" step="1" data-pg="' + id + '" data-k="back" value="' + (+p.back || 0) + '">'}));
   h += sec("On this page", '<div class="row"><div class="t"><b>' + esc(pageSummary(p)) + '</b></div></div>' +
     (ECHO ? "" : '<button class="btnrow blue" data-act="edit" data-id="' + id + '">Edit this page on screen</button>'),
     ECHO ? "To change it, swipe to this page on the screen and hold any tile." : "");
@@ -101,6 +107,7 @@ function pvGoPage(id){
 function act(a, id){
   const p = cpById(id);
   if (a === "screenmatch"){ screenSave(thisScreen()); return; }
+  if (a === "ipadpreview"){ pvProfile(!PV.ipad); show(); return; }
   if (a === "reopensave"){ reopenSave(); return; }
   if (a === "reopentest"){ reopenTest(); return; }
   if (a === "reopenclear"){ reopenClear(); return; }
@@ -143,6 +150,8 @@ function act(a, id){
   if (a === "toggle"){ p.on = p.on === false; save(); show(); return; }
   if (a === "edit"){ try{
       if (p && p.on === false){ toast("Turn the page on first", "bad"); return; }
+      const needsIPad = p && p.profile === "ipad" ? true : p && p.profile === "both" ? !!PV.ipad : false;
+      if (needsIPad !== !!PV.ipad){ PV.editPage = id; pvProfile(needsIPad); return; }
       if (!pvReady()){ PV.editPage = id; return; }
       const w = pvWin(), name = id === "main" || id === "night" ? id : "c:" + id;
       if (w.dashGoPage(name) < 0 && w.dashApply) w.dashApply(mods);         // a page added or changed here that the preview hasn't seen yet

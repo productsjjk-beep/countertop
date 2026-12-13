@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Countertop</title>
 <!-- Home dashboard. Pages, tiles and settings come from GET /config; tile types from /tiles.js. Edit on screen (hold a tile) or at /control. -->
 <style>
@@ -11,6 +11,9 @@
 <!--#include dash/doorbell.css-->
 <!--#include dash/cooking.css-->
 <!--#include dash/sports.css-->
+<!--#include dash/ipad.css-->
+<!--#include dash/ipad-calendar.css-->
+<!--#include dash/ipad-media.css-->
 </style>
 </head>
 <body>
@@ -49,6 +52,8 @@ window.addEventListener("error", function(e){
 <!--#include dash/context.js-->
 <!--#include dash/doorbell.js-->
 <!--#include dash/cooking.js-->
+<!--#include dash/ipad.js-->
+<!--#include dash/ipad-calendar.js-->
 </script>
 <script src="/tiles.js"></script>
 <script>boot();</script>

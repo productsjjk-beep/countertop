@@ -17,16 +17,20 @@ function rootScreen(){
     row({t:"Language and formats", sub:langSummary(), chev:true, attrs:'data-go="gen:lang"'}) +
     row({t:"Icons and emoji", sub:({"Simple symbols":"Simple symbols", "No emoji":"Words only"})[g.emoji] || "Color emoji", chev:true, attrs:'data-go="gen:icons"'}) +
     row({t:"Screen", sub:MOUNTS[displayMode] + " · " + screenSz.replace("x", "×"), chev:true, attrs:'data-go="display"'}) +
+    row({t:"iPad — Classic 9.7-inch", sub:"Navigation, calendar home and dim clock", chev:true, attrs:'data-go="mod:ipad"'}) +
     row({t:"Settings button on the screen", post: sw(g.gear !== false, 'data-m="general" data-k="gear" data-t="bool"')}));
   const all = gpAll(), main = all.find(p => p.id === "main"), night = all.find(p => p.id === "night"), CP = cpList(), SV = savedList();
   const moreBtn = spec => '<button type="button" class="morebtn" data-ctxbtn="' + esc(spec) + '" title="More actions" aria-label="More actions">⋯</button>';
+  const pageRow = (p, list) => row({t:p.name, sub:pageShort(p), chev:true, attrs:'data-go="page:' + p.id + '" data-pid="' + p.id + '" data-ctx="page:' + p.id + '"', cls:p.on === false ? "off" : "", v:p.on === false ? "Off" : "",
+    pre:(list.length > 1 && !ECHO ? '<span class="grip" data-grip="' + p.id + '" title="Drag to change the order" aria-hidden="true">⋮⋮</span>' : "") + pagePic(p, null, "pthumb"),
+    post:moreBtn("page:" + p.id)});
   h += sec("Pages", row({t:"Main", sub:pageShort(main), v:"Start page", chev:true, attrs:'data-go="page:main" data-ctx="page:main"', post:moreBtn("page:main"), pre:(CP.length > 1 && !ECHO ? '<span class="grip none" aria-hidden="true">⋮⋮</span>' : "") + pagePic(main, null, "pthumb")}) +
-    CP.map(p => row({t:p.name, sub:pageShort(p), chev:true, attrs:'data-go="page:' + p.id + '" data-pid="' + p.id + '" data-ctx="page:' + p.id + '"', cls: p.on === false ? "off" : "", v: p.on === false ? "Off" : "",
-      pre:(CP.length > 1 && !ECHO ? '<span class="grip" data-grip="' + p.id + '" title="Drag to change the order" aria-hidden="true">⋮⋮</span>' : "") + pagePic(p, null, "pthumb"),
-      post:moreBtn("page:" + p.id)})).join("") +
+    CP.map(p => pageRow(p, CP)).join("") +
     row({t:"Night page", sub:nightText() + " · " + pageShort(night), chev:true, attrs:'data-go="night" data-ctx="night"', pre:pagePic(night, NIGHT_LOOK, "pthumb"), post:moreBtn("night")}) +
     row({t:"Add page", sub:"A premade dashboard, a full-screen page or an empty grid", chev:true, cls:"add", attrs:'data-act="libpick" data-id="page"'}),
     "Swipe left and right on the screen to move between pages. The night page takes over the screen overnight." + (CP.length > 1 && !ECHO ? " Drag ⋮⋮ to change their order." : ""));
+  const IP = ipadPageList();
+  if (!ECHO && IP.length) h += sec("iPad pages", IP.map(p => pageRow(p, IP)).join(""), "Drag ⋮⋮ to change the iPad navigation order. To add a page here, choose iPad in that page’s display profile.");
   h += sec("Style", row({t:"Theme", sub:"Showing now: " + lookName(curLook()) + (rules().some(r => r.on !== false && lookById(r.look)) ? " · changes on a schedule" : ""), chev:true, attrs:'data-act="lib" data-id="themes"',
       pre:'<span class="tthumb">' + lookPic(lookVals(curLook())) + '</span>'}) +
     row({t:"Effects", sub: fxSummary(), chev:true, attrs:'data-act="lib" data-id="effects"'}),
@@ -364,6 +368,15 @@ function modScreen(m){
     G.forEach(([g, keys]) => { const K = keys.filter(k => s.settings[k]); if (!K.length) return;
       if (g === "Icons"){ h += emojiPicker(c.settings.emoji, c.settings.swap); return; }
       h += sec(g, K.map(k => field(m, k, s.settings[k], c.settings[k])).join("")); });
+    return h;
+  }
+  if (m === "ipad"){
+    h += sec("Display profile", '<button class="btnrow blue" data-act="ipadpreview">' + (PV.ipad ? "Return to standard preview" : "Preview iPad — Classic 9.7-inch") + '</button>' +
+      '<a class="btnrow blue" href="/ipad" target="_blank" rel="noopener">Open iPad display</a>', "The live preview includes the space used by the bottom navigation bar.");
+    const groups = [["Navigation", ["swipe", "navigation", "navStyle", "compact", "motion", "reducedMotion"]],
+      ["Calendar home", ["home", "idle", "iframeHold", "contextPages", "override"]],
+      ["Dim clock", ["night", "nightStart", "nightEnd", "nightDim", "nightPeek", "nightDate"]]];
+    for (const [title, keys] of groups) h += sec(title, keys.map(k => field(m, k, s.settings[k], c.settings[k])).join(""));
     return h;
   }
   const keys = Object.keys(s.settings).filter(k => k !== "items");

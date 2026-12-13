@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 from server import access, context
+from server import sources
 from server.feeds import kolbhub
 
 
@@ -28,6 +29,7 @@ class AccessTests(unittest.TestCase):
             self.assertIsNone(self.gate.session(cookie.split(";")[0]))
 
     def test_display_route_and_origin_rules(self):
+        self.assertTrue(self.gate.can_display("GET", "/ipad", {}))
         self.assertTrue(self.gate.can_display("GET", "/events", {"month": ["1"]}))
         self.assertFalse(self.gate.can_display("GET", "/events", {"url": ["https://invalid.example"]}))
         self.assertFalse(self.gate.can_display("GET", "/sources", {}))
@@ -58,6 +60,12 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(self.gate._check_code("another-client", access.DISPLAY, b"d" * 32), 429)
         with patch.object(access.time, "monotonic", return_value=100 + access.ATTEMPT_WINDOW):
             self.assertEqual(self.gate._check_code("client", access.DISPLAY, b"d" * 32), 303)
+
+    def test_embed_only_uses_the_configured_https_origin(self):
+        with patch.dict(os.environ, {"COUNTERTOP_TRUSTED_HA_EMBED_ORIGINS": "https://home.example"}):
+            self.assertEqual(sources.trusted_ha_embed("https://home.example/kiosk"), "https://home.example/kiosk")
+            for url in ("http://home.example/kiosk", "https://home.example.evil.invalid/kiosk", "https://key@home.example/", "https://home.example/?token=abc"):
+                self.assertEqual(sources.trusted_ha_embed(url), "")
 
 
 class ContextTests(unittest.TestCase):

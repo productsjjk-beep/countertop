@@ -6,7 +6,7 @@ window.CountertopCamera = (function(){
   const configured = () => !PREVIEW && !SOLO && Array.isArray(SOURCES.doorbells) && SOURCES.doorbells.length;
   const editing = () => typeof window.dashEditing === "function" && window.dashEditing();
   const cooking = () => !!(window.countertopCookingActive && window.countertopCookingActive());
-  const night = () => dashboardContext.night();
+  const night = () => IPAD_PROFILE ? ipadDisplay.quietHours() : dashboardContext.night();
   const allowed = a => !!a && !editing() && (!cooking() || !!a.interruptCooking) && (!night() || !!a.night);
   const same = (a, b) => a && b && a.id === b.id && a.expiresAt === b.expiresAt;
 
@@ -37,6 +37,7 @@ window.CountertopCamera = (function(){
   }
 
   function paint(force){
+    if (IPAD_PROFILE && document.hidden){ hide(); return; }
     if (!active || active.expiresAt <= Date.now() || !allowed(active)){ hide(); return; }
     const el = shell(), title = el.querySelector("h2"), img = el.querySelector("img"), no = el.querySelector(".ct-camera-unavailable");
     title.textContent = active.name || "Camera";
@@ -55,6 +56,7 @@ window.CountertopCamera = (function(){
   }
 
   async function check(){
+    if (IPAD_PROFILE && document.hidden){ hide(); return; }
     if (!configured()){ stop(); return; }
     try{
       const view = await getJSON("/camera/active");

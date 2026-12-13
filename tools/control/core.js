@@ -50,10 +50,11 @@ let screenSz = "1920x1080";        // the dashboard's screen, landscape "WxH" (C
 // Echo Show panel resolutions, then a few common screens for anything else
 const SCREEN_SIZES = [["1920x1080", "Echo Show 15 or 21 · 1920×1080"], ["1920x1200", "Echo Show 11 · 1920×1200"], ["1340x800", "Echo Show 8 (4th gen) · 1340×800"],
   ["1280x800", "Echo Show 8 or 10, Echo Show (2nd gen) · 1280×800"], ["1024x600", "Echo Show (1st gen) · 1024×600"], ["960x480", "Echo Show 5 · 960×480"],
-  ["1280x720", "720p · 1280×720"], ["1366x768", "Laptop · 1366×768"], ["1024x768", "Tablet · 1024×768"], ["2560x1440", "1440p · 2560×1440"], ["3840x2160", "4K · 3840×2160"]];
+  ["1280x720", "720p · 1280×720"], ["1366x768", "Laptop · 1366×768"], ["1024x768", "iPad — Classic 9.7-inch · 1024×768"], ["2560x1440", "1440p · 2560×1440"], ["3840x2160", "4K · 3840×2160"]];
 const sizeLabel = v => (SCREEN_SIZES.find(x => x[0] === v) || [v, v.replace("x", "×")])[1];
 // the screen as the dashboard sees it now: turned on its side when the orientation setting is a portrait one
 function scr(){
+  if (PV.ipad) return [1024, 768];
   const [w, h] = screenSz.split("x").map(Number);
   return displayMode === "left" || displayMode === "right" ? [h, w] : [w, h];
 }
@@ -275,10 +276,12 @@ function gpAll(){
 // Saved layouts are switched-off pages marked saved: earlier versions of Main, kept to bring back later.
 // ("Previous main" is what replacing Main used to leave behind.)
 const isSaved = p => !!p.saved || (p.on === false && p.name === "Previous main");
-const cpList = () => gpAll().filter(p => p.id !== "main" && p.id !== "night" && !isSaved(p));
+const allCustomPages = () => gpAll().filter(p => p.id !== "main" && p.id !== "night" && !isSaved(p));
+const cpList = () => allCustomPages().filter(p => p.profile !== "ipad");
+const ipadPageList = () => allCustomPages().filter(p => p.profile === "ipad" || p.profile === "both");
 const savedList = () => gpAll().filter(p => p.id !== "main" && p.id !== "night" && isSaved(p));
 const savedById = id => savedList().find(p => p.id === id);
-const cpById = id => cpList().find(p => p.id === id);
+const cpById = id => allCustomPages().find(p => p.id === id);
 const smods = s => [s.mod].concat(s.more || []).filter(Boolean);
 const tileList = () => (mods.tiles && mods.tiles.settings && mods.tiles.settings.items) || [];
 const sw = (on, attrs) => '<button class="sw' + (on ? " on" : "") + '" role="switch" aria-checked="' + !!on + '" ' + attrs + '></button>';
@@ -295,5 +298,5 @@ function usedBy(kind, id){
   return tileList().filter(t => Object.values(t.settings || {}).some(v => v === id || Array.isArray(v) && v.includes(id))).map(t => t.name || TITLES[t.type] || t.type);
 }
 let TITLES = {};          // tile type -> its name, read from the tile files
-const titlesLoad = fetch("/tiles.js").then(r => r.text()).then(t => { for (const m of t.matchAll(/(?:Tile|viewTile)\("(\w+)",\s*\{[^}]*?title:"([^"]+)"/g)) TITLES[m[1]] = m[2]; }).catch(() => {});
+const titlesLoad = fetch("/tiles.js").then(r => r.text()).then(t => { for (const m of t.matchAll(/(?:Tile|viewTile)\("([\w-]+)",\s*\{[^}]*?title:"([^"]+)"/g)) TITLES[m[1]] = m[2]; }).catch(() => {});
 

@@ -2,13 +2,14 @@
 import argparse
 import base64
 import json
+import os
 import platform
 import re
 import ssl
 import sys
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -75,6 +76,11 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p == "/healthz":
             return self._json({"ok": True})
+        assets = {"/ipad.webmanifest": ("ipad.webmanifest", "application/manifest+json"),
+                  "/ipad-icon.png": ("icon-180.png", "image/png"), "/ipad-icon-512.png": ("icon-512.png", "image/png")}
+        if p in assets:
+            name, mime = assets[p]
+            return self._send(200, (HERE / "webapp" / name).read_bytes(), mime, {"X-Content-Type-Options": "nosniff"})
         gate = getattr(self.server, "access", None)
         role = gate.check(self, p, parse_qs(urlparse(self.path).query, keep_blank_values=True)) if gate else access.ADMIN
         if role is None:
@@ -88,8 +94,14 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/dash":
             # shell page: owns fullscreen + keep-alive, hosts the dashboard in an iframe
             self._send(200, named((HERE / "shell.html").read_bytes(), self._dash_name()), "text/html; charset=utf-8")
-        elif p in ("/dash/content", "/dashboard"):
-            self._send(200, named(page("dash"), self._dash_name()), "text/html; charset=utf-8")
+        elif p in ("/dash/content", "/dashboard", "/ipad"):
+            content = named(page("dash"), self._dash_name())
+            if p == "/ipad":
+                meta = (b'<link rel="manifest" href="/ipad.webmanifest"><link rel="apple-touch-icon" href="/ipad-icon.png">'
+                        b'<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="KolbHub Countertop">'
+                        b'<meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#101820">')
+                content = content.replace(b"</head>", meta + b"</head>", 1)
+            self._send(200, content, "text/html; charset=utf-8")
         elif p == "/config":
             cfg = config_load()
             tid = parse_qs(urlparse(self.path).query).get("trial", [""])[0]
@@ -105,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
                 main = next(p for p in defaults["pages"]["settings"]["items"] if p["id"] == "main")
                 cfg["everyday"] = {"page": main, "tiles": defaults["tiles"]["settings"]["items"]}
             cfg["schema"] = SCHEMA
+            cfg["timezone"] = os.environ.get("TZ") or "America/Phoenix"
             cfg["sources"] = sources_public(display=role == access.DISPLAY)
             cfg["sources"]["calendars"].extend(kolbhub.calendar_sources(cfg["sources"].get("recipes", [])))
             if role == access.DISPLAY:
@@ -314,6 +327,14 @@ class Handler(BaseHTTPRequestHandler):
                 context.note(body)
             self._send(204)
         elif p == "/report":
+            if isinstance(body, dict) and body.get("task") == "ipad-status":
+                result = body.get("result")
+                if isinstance(result, dict):
+                    values = {k: result[k] for k in ("lastInteraction", "idleMinutes", "width", "height", "standalone", "secure", "wakeLock")
+                              if k in result and (result[k] is None or isinstance(result[k], (int, bool)))}
+                    values.update({k: str(result.get(k) or "")[:240] for k in ("profile", "page", "home", "browser")})
+                    SCREEN["ipad"] = dict(values, seenAt=int(time.time()))
+                return self._send(204)
             body["t"] = time.strftime("%H:%M:%S")
             body["client"] = self.client_address[0]
             body["kind"] = "report"
@@ -482,6 +503,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _events(self):
         qs = parse_qs(urlparse(self.path).query)
+        window = None
+        if "start" in qs or "end" in qs:
+            try:
+                first = date.fromisoformat(qs["start"][0])
+                last = date.fromisoformat(qs["end"][0])
+                if not 0 <= (last - first).days < 62 or not 1970 <= first.year <= last.year <= 2100:
+                    raise ValueError("days out of range")
+                window = (datetime.combine(first, datetime.min.time()), datetime.combine(last + timedelta(days=1), datetime.min.time()))
+            except (KeyError, ValueError):
+                return self._json({"error": "Choose a calendar range of up to 62 days."}, 400)
         # calendars come from Setup > Sources; ?cal=id1,id2 limits to some of them (default: all)
         want = [c for c in (qs.get("cal", [""])[0] or "").split(",") if c]
         src = sources_load()
@@ -494,8 +525,9 @@ class Handler(BaseHTTPRequestHandler):
             c["_u"] = "https://" + u[len("webcal://"):] if u.startswith("webcal://") else u
         cals = [c for c in cals if c["_u"].startswith(("http://", "https://"))]
         urls = [c["_u"] for c in cals]
-        merged, errors = kolbhub.calendar_events(src.get("recipes", []), want) if not testing else ([], [])
-        if not urls and not merged and not errors and (testing or not kolbhub.calendar_sources(src.get("recipes", []))):
+        include_meals = not testing and qs.get("includeMeals", ["1"])[0] != "0"
+        merged, errors = kolbhub.calendar_events(src.get("recipes", []), want) if include_meals else ([], [])
+        if not window and not urls and not merged and not errors and (testing or not kolbhub.calendar_sources(src.get("recipes", []))):
             self._json({"events": [], "error": "no calendar configured"}, 200)
             return
 
@@ -504,27 +536,29 @@ class Handler(BaseHTTPRequestHandler):
             url = cal["_u"]
             tag = lambda evs: [dict(e, cal=cal.get("id"), color=cal.get("color") or "") for e in evs]
             cached = ICS_CACHE.get(url)
-            if cached and now - cached[0] < 300:
-                merged.extend(tag(cached[1]))
+            if cached and now - cached[0] < 300 and (not window or len(cached) > 2):
+                merged.extend(tag(parse_ics(cached[2], window=window) if window else cached[1]))
                 continue
             try:
                 req = Request(url, headers={"User-Agent": "Mozilla/5.0 Countertop/1.0"})
                 raw = urlopen(req, timeout=15).read(3_000_000).decode("utf-8", "replace")
                 evs = parse_ics(raw)
-                ICS_CACHE[url] = (now, evs)
+                ICS_CACHE[url] = (now, evs, raw)
                 try:                                     # last copy kept on this machine only, for troubleshooting
                     cf = WORK / ("calendar_cache_%s.ics" % re.sub(r"[^A-Za-z0-9_-]", "", str(cal.get("id")))[:20])
                     cf.write_text(raw)
                     cf.chmod(0o600)
                 except Exception:
                     pass
-                merged.extend(tag(evs))
+                merged.extend(tag(parse_ics(raw, window=window) if window else evs))
                 CAL_STATUS[cal.get("id")] = {"name": cal.get("name") or "Calendar", "at": now, "ok": True, "error": "", "count": len(evs), "fails": 0}
             except Exception as e:
                 msg = str(e).replace(url, "(link)")[:120]           # never echo the link: it is the password
                 errors.append("%s: %s" % (cal.get("name") or "Calendar", msg))
                 last = CAL_STATUS.get(cal.get("id")) or {}
                 CAL_STATUS[cal.get("id")] = dict(last, name=cal.get("name") or "Calendar", ok=False, error=msg, tried=now, fails=last.get("fails", 0) + 1)
+                if window and cached and len(cached) > 2 and now - cached[0] <= 86400:
+                    merged.extend(tag(parse_ics(cached[2], window=window)))
         merged.sort(key=lambda e: e["start"])
         seen, deduped = set(), []
         for e in merged:
@@ -533,6 +567,10 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             seen.add(k)
             deduped.append(e)
+        if window:
+            deduped = [e for e in deduped if window[0].date().isoformat() <= e["start"] < window[1].date().isoformat()
+                       or e.get("end") and e["start"] < window[0].date().isoformat() < e["end"]]
+            return self._json({"events": deduped, "errors": errors, "timezone": os.environ.get("TZ") or "America/Phoenix"})
         if "month" not in qs:
             # default view (the classic dashboard): from an hour ago through the next 30 days
             lo = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")

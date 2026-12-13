@@ -263,7 +263,32 @@ def _upgrade_daily_lists(m):
     return m, True
 
 
-CONFIG_UPGRADES = [(1, _upgrade_v3), (2, _upgrade_looks), (3, _upgrade_lan), (4, _upgrade_studio), (5, _upgrade_daily_lists)]
+def _upgrade_ipad(m):
+    """Add an independent layout to the regular page and tile collections."""
+    pages = m.setdefault("pages", {}).setdefault("settings", {}).setdefault("items", [])
+    tiles = m.setdefault("tiles", {}).setdefault("settings", {}).setdefault("items", [])
+    if any(p.get("profile") == "ipad" for p in pages if isinstance(p, dict)):
+        return m, False
+    page_ids = {p.get("id") for p in pages if isinstance(p, dict)}
+    tile_ids = {t.get("id") for t in tiles if isinstance(t, dict)}
+    for kind, name, label in (("month", "Monthly Calendar", "Month"), ("week", "Weekly Calendar", "Week"),
+                              ("meals", "KolbHub Meals", "Meals"), ("sports", "Sports", "Sports"),
+                              ("home", "Smart Home", "Home"), ("photos", "Family Photos", "Photos")):
+        ident = "ipad-" + kind
+        page_id = ident
+        while page_id in page_ids:
+            page_id += "-1"
+        tile_id = ident + "-tile"
+        while tile_id in tile_ids:
+            tile_id += "-1"
+        tiles.append({"id": tile_id, "type": ident, "settings": {}})
+        pages.append({"id": page_id, "name": name, "navLabel": label, "navIcon": kind, "homeView": kind if kind in ("month", "week") else "",
+                      "profile": "ipad", "on": True, "cols": 48,
+                      "slots": [{"id": tile_id, "x": 0, "y": 0, "w": 48, "h": 32, "mod": tile_id}]})
+    return m, True
+
+
+CONFIG_UPGRADES = [(1, _upgrade_v3), (2, _upgrade_looks), (3, _upgrade_lan), (4, _upgrade_studio), (5, _upgrade_daily_lists), (6, _upgrade_ipad)]
 
 
 # names used only inside functions: imported last, so these modules can use each other

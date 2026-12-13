@@ -78,6 +78,26 @@ SCHEMA = {
         "dim": {"type": "int", "label": "How dark (%)", "default": 45, "min": 0, "max": 85},
         "drift": {"type": "bool", "label": "Move slightly every minute", "default": True},
     }},
+    "ipad": {"title": "iPad — Classic 9.7-inch", "global": True,
+        "desc": "Settings for the standalone 4:3 display and its preview.", "settings": {
+        "home": {"type": "choice", "label": "Calendar home", "choices": ["Remember last", "Always Month", "Always Week", "Never return"], "default": "Remember last"},
+        "idle": {"type": "choice", "label": "Return home after", "choices": ["15 minutes", "30 minutes", "1 hour", "2 hours", "4 hours", "Never"], "default": "2 hours"},
+        "swipe": {"type": "bool", "label": "Swipe between pages", "default": True},
+        "navigation": {"type": "bool", "label": "Show the bottom navigation bar", "default": True},
+        "navStyle": {"type": "choice", "label": "Navigation appearance", "choices": ["Icons and labels", "Icons only"], "default": "Icons and labels"},
+        "compact": {"type": "bool", "label": "Compact navigation bar", "default": False},
+        "motion": {"type": "bool", "label": "Animate page transitions", "default": False},
+        "reducedMotion": {"type": "bool", "label": "Reduce motion", "default": True},
+        "iframeHold": {"type": "bool", "label": "Stay on an embedded Home Assistant page", "default": True},
+        "contextPages": {"type": "bool", "label": "Allow dashboard mode rules to switch pages", "default": False},
+        "override": {"type": "choice", "label": "Hold manual page selection against rules", "choices": ["15 minutes", "30 minutes", "1 hour", "2 hours", "4 hours"], "default": "2 hours"},
+        "night": {"type": "bool", "label": "Show a dim clock overnight", "default": True},
+        "nightStart": {"type": "int", "label": "Dim clock starts at (0–23)", "default": 22, "min": 0, "max": 23},
+        "nightEnd": {"type": "int", "label": "Dim clock ends at (0–23)", "default": 6, "min": 0, "max": 23},
+        "nightDim": {"type": "int", "label": "Clock brightness (%)", "default": 20, "min": 5, "max": 70},
+        "nightPeek": {"type": "choice", "label": "Tap to wake for", "choices": ["30 seconds", "1 minute", "5 minutes", "15 minutes"], "default": "5 minutes"},
+        "nightDate": {"type": "bool", "label": "Show the date with the dim clock", "default": True},
+    }},
     "deals": {"title": "Store deals", "global": True, "setup": True,
               "desc": "Finds things you usually buy in this week's store ads. Needs your ZIP code and your stores; purchase history makes it smarter.", "settings": {
         "zip": {"type": "text", "label": "ZIP code for the weekly ads", "default": ""},
@@ -138,7 +158,7 @@ def dashboard_screen(saved=None):
 # ---------- keeping settings safe ----------
 # dashboard.json carries a "schema" number. Each upgrade below runs once, in order, for files saved
 # before it existed; add a step (and bump CONFIG_SCHEMA) whenever the stored shape changes.
-CONFIG_SCHEMA = 5
+CONFIG_SCHEMA = 6
 BACKUP_DIR = WORK / "backups"
 BACKUP_KEEP = 12              # rolling copies of dashboard.json, newest kept
 BACKUP_EVERY = 15 * 60        # at most one routine copy per 15 minutes (Controls saves on every change)

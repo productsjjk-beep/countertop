@@ -79,13 +79,20 @@ def smoke(image):
         try:
             base = wait(container)
             request(anonymous, base, "/config", expected=401)
+            manifest = json.loads(request(anonymous, base, "/ipad.webmanifest"))
+            assert manifest["start_url"] == "/ipad" and manifest["display"] == "standalone"
+            assert request(anonymous, base, "/ipad-icon.png").startswith(b"\x89PNG")
+            assert b'/access/ipad' in request(anonymous, base, "/ipad")
             for role, length in (("display", 6), ("admin", 8)):
                 page = request(anonymous, base, "/access/" + role)
                 assert b'id="keypad"' in page and f'maxlength="{length}"'.encode() in page
                 assert codes[role + "-code"].encode() not in page
             login(admin, base, "admin", codes["admin-code"])
             login(display, base, "display", codes["display-code"])
-            assert json.loads(request(display, base, "/config"))["displayOnly"] is True
+            config = json.loads(request(display, base, "/config"))
+            assert config["displayOnly"] is True
+            assert len([p for p in config["modules"]["pages"]["settings"]["items"] if p.get("profile") == "ipad"]) == 6
+            assert b'/ipad.webmanifest' in request(display, base, "/ipad")
             assert len(request(display, base, "/dash/content")) > 1_000
             request(display, base, "/sources", expected=403)
             request(display, base, "/diagnostics", expected=403)

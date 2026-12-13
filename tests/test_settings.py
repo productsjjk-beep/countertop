@@ -50,6 +50,20 @@ def backups():
 
 
 class Upgrades(unittest.TestCase):
+    def test_ipad_upgrade_keeps_legacy_layouts_and_adds_independent_pages_once(self):
+        legacy_page = {"id": "custom", "name": "Original", "on": True, "cols": 48, "slots": []}
+        old = {"schema": 5, "modules": {"pages": {"on": True, "settings": {"items": [legacy_page]}},
+                                         "tiles": {"on": True, "settings": {"items": []}}}}
+        reset(old)
+        upgraded = ct.config_load()["modules"]
+        pages = upgraded["pages"]["settings"]["items"]
+        self.assertEqual(pages[0], legacy_page)
+        self.assertEqual([p["id"] for p in pages[1:]], ["ipad-month", "ipad-week", "ipad-meals", "ipad-sports", "ipad-home", "ipad-photos"])
+        self.assertTrue(all(p["profile"] == "ipad" for p in pages[1:]))
+        self.assertEqual(upgraded["ipad"]["settings"]["idle"], "2 hours")
+        self.assertEqual(ct.config_load()["modules"]["pages"]["settings"]["items"], pages)
+        self.assertEqual(json.loads(backups()[0].read_text()), old)
+
     def test_new_install_gets_current_schema(self):
         reset()
         cfg = ct.config_load()

@@ -1,8 +1,10 @@
 """Sources: connections set up once in Setup (calendars, lists, teams, albums, cams, Home Assistant, recipes) and picked by tiles."""
 import json
+import os
 import re
 import threading
 import uuid
+from urllib.parse import urlsplit
 from server import context
 from server.core import WORK
 from server.feeds.kolbhub import SERVICE as KOLBHUB_SRC, trusted_origin
@@ -124,6 +126,8 @@ SOURCE_KINDS = {
             "name": {"label": "Name", "type": "text", "help": "Shown in tile settings, e.g. Home"},
             "url": {"label": "Address", "type": "text",
                     "help": "The address you open Home Assistant at, e.g. http://192.168.1.20:8123. If Countertop runs in Docker, use the IP address: names ending in .local often don't work there."},
+            "embedUrl": {"label": "iPad dashboard URL (optional)", "type": "text",
+                         "help": "The HTTPS dashboard on an approved Home Assistant origin. Enter the dashboard link without a token."},
             "token": {"label": "Access token", "type": "text", "secret": True,
                       "help": "In Home Assistant, open your profile (bottom left), then the Security tab, then Create token under Long-lived access tokens. Name it Countertop and paste it here. It stays on the dashboard server and is never shown again."}}},
     "recipes": {"title": "Recipes", "one": "recipe source",
@@ -237,6 +241,24 @@ def sources_write(d):
         tmp.replace(SOURCES_FILE)
 
 
+def trusted_ha_embed(value):
+    def origin(raw):
+        try:
+            u = urlsplit(raw)
+            if u.scheme != "https" or not u.hostname or u.username is not None or u.password is not None:
+                return ""
+            port = u.port
+            return "https://" + u.hostname.lower() + (f":{port}" if port and port != 443 else "")
+        except ValueError:
+            return ""
+    value = (value or "").strip()
+    if not value or re.search(r"[\s\\?#]", value):
+        return ""
+    allowed = {origin(raw.strip()) for raw in os.environ.get("COUNTERTOP_TRUSTED_HA_EMBED_ORIGINS", "").split(",")}
+    checked = origin(value)
+    return value if checked and checked in allowed else ""
+
+
 def sources_public(display=False):
     out = {}
     for k, items in sources_load().items():
@@ -245,6 +267,11 @@ def sources_public(display=False):
         if display:
             fields = ("id", "name", "color", "kind", "daily", "service", "calendar", "calendarColor", "hideCalendar", "disabled")
             out[k] = [{f: v for f, v in it.items() if f in fields} for it in items]
+            if k == "homeassistant":
+                for private, visible in zip(items, out[k]):
+                    value = trusted_ha_embed(private.get("embedUrl"))
+                    if value:
+                        visible["embedUrl"] = value
             continue
         sec = [f for f, v in SOURCE_KINDS[k]["fields"].items() if v.get("secret")]
         out[k] = [dict({f: v for f, v in it.items() if f not in sec}, **{f + "Set": bool(it.get(f)) for f in sec}) for it in items]
@@ -268,6 +295,10 @@ def sources_apply(body):
     d = sources_load()
     L = d[kind]
     old = next((x for x in L if x.get("id") == item.get("id")), {})
+    if kind == "homeassistant" and clean.get("embedUrl"):
+        clean["embedUrl"] = trusted_ha_embed(clean["embedUrl"])
+        if not clean["embedUrl"]:
+            raise ValueError("Use a token-free HTTPS dashboard URL on an approved Home Assistant origin.")
     if kind == "teams" and op != "delete":
         league = clean.get("league") or old.get("league") or ""
         team_id = clean.get("teamId", old.get("teamId", ""))

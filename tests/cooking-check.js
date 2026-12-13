@@ -7,7 +7,7 @@ const local = new Map();
 const context = {
   console, URLSearchParams, JSON, Number, String, Array, Object, Math, RegExp,
   localStorage:{getItem:k => local.get(k) || null, setItem:(k, v) => local.set(k, v), removeItem:k => local.delete(k)},
-  window:{}, document:{getElementById:() => null}, setTimeout:() => 0, clearTimeout:() => {},
+  window:{}, document:{documentElement:{classList:{contains:() => false}}, getElementById:() => null}, setTimeout:() => 0, clearTimeout:() => {},
   PREVIEW:false, SOLO:false, EDIT:{on:false}
 };
 vm.createContext(context);
@@ -28,5 +28,10 @@ assert.equal(vm.runInContext('cookingConversion("1", "oz")', context), "");
 assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('cookingSteps({instructions:["Keep this exact.",{instruction:"Cook carefully.",timer_minutes:10}]})', context))), [
   {text:"Keep this exact."}, {text:"Cook carefully.", minutes:10}
 ]);
+assert.match(vm.runInContext('cookingTimerHint({minutes:10})', context), /Alexa/);
+context.document.documentElement.classList.contains = name => name === "ipad-profile";
+assert.match(vm.runInContext('cookingTimerHint({minutes:10})', context), /Siri or HomePod/);
+vm.runInContext('KOLBHUB_COOKING = {recipe:{id:"recipe-1"}, step:2, checked:{a:true}, paused:false}; cookingPause()', context);
+assert.equal(vm.runInContext('cookingLoad().paused', context), true, "pausing retains the session but marks it so reload does not reopen it");
 assert.equal(vm.runInContext('typeof window.countertopCookingActive', context), "function");
-console.log("✓ cooking quantities, conversions, steps and session hook");
+console.log("✓ cooking quantities, conversions, steps, timer wording and paused session hook");

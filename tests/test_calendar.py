@@ -53,7 +53,18 @@ def starts(events, name):
 
 
 class CalendarTests:
-    """Mixed into two TestCases below: one with dateutil, one without."""
+    """Mixed into both the dateutil and standard-library parser suites."""
+
+    def test_explicit_window_keeps_exclusive_end_for_multiday_and_details(self):
+        raw = ics(["DTSTART;VALUE=DATE:20261211", "DTEND;VALUE=DATE:20261215", "SUMMARY:Visit", "DESCRIPTION:Day detail", "LOCATION:Library"],
+                  ["DTSTART;VALUE=DATE:20261209", "DTEND;VALUE=DATE:20261212", "SUMMARY:Ended before range"],
+                  ["DTSTART;VALUE=DATE:20261216", "SUMMARY:No description"])
+        events = ct.parse_ics(raw, window=(datetime(2026, 12, 12), datetime(2026, 12, 18)))
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0]["end"], "2026-12-15")
+        self.assertEqual(events[0]["description"], "Day detail")
+        self.assertEqual(events[0]["location"], "Library")
+        self.assertEqual(events[1]["description"], "")
 
     def parse(self, text):
         return ct.parse_ics(text)

@@ -54,7 +54,12 @@ function pvStartEdit(tile){
 function pvLoad(){
   if (!PV.loading) PV.page = pvName() === "night" ? 0 : pvCur();
   PV.loading = true; PV.loadGen++;
-  $("pvf").src = "/dash/content?preview=1" + (PV.trial ? "&trial=" + PV.trial : "") + (PV.theme ? "&theme=" + PV.theme : "") + (PV.night ? "&night=1" : "") + "&pv=" + PV.loadGen + "&t=" + Date.now();
+  $("pvf").src = "/dash/content?preview=1" + (PV.ipad ? "&profile=ipad" : "") + (PV.trial ? "&trial=" + PV.trial : "") + (PV.theme ? "&theme=" + PV.theme : "") + (PV.night ? "&night=1" : "") + "&pv=" + PV.loadGen + "&t=" + Date.now();
+}
+function pvProfile(ipad){
+  if (!!PV.ipad === ipad) return;
+  PV.ipad = ipad; PV.flip = false; PV.page = 0; PV.loading = true;
+  pvButtons(); pvLoad();
 }
 function pvTabs(){
   if (PV.editing) return;
